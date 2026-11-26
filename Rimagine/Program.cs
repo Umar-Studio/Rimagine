@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Rimagine.Models.Entities;
 using Rimagine.Data;
+using Rimagine.Repositories;
+using Rimagine.Services;
 
 namespace Rimagine
 {
@@ -31,6 +33,8 @@ namespace Rimagine
             });
 
             builder.Services.AddSingleton<IDbConnectionFactory, SqlConnectionFactory>();
+            builder.Services.AddScoped<IProductRepository, ProductRepository>();
+            builder.Services.AddScoped<IProductService, ProductService>();
             builder.Services.AddControllersWithViews();
 
             var app = builder.Build();
