@@ -36,6 +36,8 @@ namespace Rimagine
             builder.Services.AddScoped<IProductRepository, ProductRepository>();
             builder.Services.AddScoped<IProductService, ProductService>();
             builder.Services.AddScoped<IFileService, FileService>();
+            builder.Services.AddScoped<IDesignRepository, DesignRepository>();
+            builder.Services.AddScoped<IDesignService, DesignService>();
             builder.Services.AddControllersWithViews();
 
             var app = builder.Build();

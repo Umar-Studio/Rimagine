@@ -1,0 +1,49 @@
+﻿using Dapper;
+using Rimagine.Data;
+using Rimagine.Models.Entities;
+
+namespace Rimagine.Repositories
+{
+    public class DesignRepository : IDesignRepository
+    {
+        private const string ListColumns =
+            "Id, ShareToken, CustomerLabel, CarImagePath, CarFacing, ResultImagePath, PolishedImagePath, PolishAccepted, PolishCount, CreatedAt, UpdatedAt";
+
+        private const string AllColumns =
+            "Id, ShareToken, CustomerLabel, CarImagePath, CarFacing, LayoutJson, ResultImagePath, PolishedImagePath, PolishAccepted, PolishCount, CreatedAt, UpdatedAt";
+
+        private readonly IDbConnectionFactory _db;
+
+        public DesignRepository(IDbConnectionFactory db)
+        {
+            _db = db;
+        }
+
+        public async Task<IEnumerable<Design>> GetAllAsync()
+        {
+            var sql = $"SELECT {ListColumns} FROM Designs ORDER BY CreatedAt DESC";
+
+            using var connection = _db.CreateConnection();
+            return await connection.QueryAsync<Design>(sql);
+        }
+
+        public async Task<Design?> GetByIdAsync(int id)
+        {
+            var sql = $"SELECT {AllColumns} FROM Designs WHERE Id = @Id";
+
+            using var connection = _db.CreateConnection();
+            return await connection.QuerySingleOrDefaultAsync<Design>(sql, new { Id = id });
+        }
+
+        public async Task<int> InsertAsync(Design design)
+        {
+            const string sql = @"
+                INSERT INTO Designs (ShareToken, CustomerLabel, CarImagePath, CarFacing)
+                VALUES (@ShareToken, @CustomerLabel, @CarImagePath, @CarFacing);
+                SELECT CAST(SCOPE_IDENTITY() AS INT);";
+
+            using var connection = _db.CreateConnection();
+            return await connection.ExecuteScalarAsync<int>(sql, design);
+        }
+    }
+}

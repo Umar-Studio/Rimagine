@@ -115,3 +115,20 @@ body {
     object-fit: contain;
     background: #f1f5f9;
 }
+
+
+.photo-box-static {
+    cursor: default;
+    border-style: solid;
+    border-color: #dee2e6;
+    background: #ffffff;
+}
+
+    .photo-box-static:hover {
+        border-color: #dee2e6;
+    }
+
+.design-thumb {
+    height: 180px;
+    object-fit: cover;
+}

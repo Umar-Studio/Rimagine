@@ -1,0 +1,78 @@
+﻿@model DesignNewViewModel
+@{
+    ViewData["Title"] = "New design";
+}
+
+<h1 class="h3 mb-3">New design</h1>
+
+<form asp-action="New" method="post" enctype="multipart/form-data">
+    <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+
+    <div class="row g-4">
+
+        <!-- LEFT: image box -->
+        <div class="col-lg-7">
+            <div id="photoMessage" class="d-none"></div>
+
+            <label id="photoBox" for="photoInput" class="photo-box">
+                <span id="photoEmpty" class="text-muted text-center p-4">
+                    <span class="d-block fs-1">📷</span>
+                    Click here to choose the car photo
+                </span>
+                <img id="photoPreview" class="d-none" alt="Car photo preview" />
+            </label>
+            <input asp-for="CarPhoto" id="photoInput" class="d-none" accept="image/png,image/jpeg,image/webp" />
+            <span asp-validation-for="CarPhoto" class="text-danger"></span>
+        </div>
+
+        <!-- RIGHT: details -->
+        <div class="col-lg-5">
+            <div class="card shadow-sm mb-3">
+                <div class="card-body">
+                    <div class="mb-3">
+                        <div class="form-label">Which way does the car face?</div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" asp-for="Facing" value="Left" id="facingLeft" />
+                            <label class="form-check-label" for="facingLeft">⬅️ Front of the car points LEFT</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" asp-for="Facing" value="Right" id="facingRight" />
+                            <label class="form-check-label" for="facingRight">➡️ Front of the car points RIGHT</label>
+                        </div>
+                        <span asp-validation-for="Facing" class="text-danger"></span>
+                    </div>
+
+                    <div class="mb-3">
+                        <label asp-for="CustomerLabel" class="form-label"></label>
+                        <input asp-for="CustomerLabel" class="form-control" placeholder="e.g. Ali - Civic 2018" />
+                        <span asp-validation-for="CustomerLabel" class="text-danger"></span>
+                    </div>
+
+                    <button type="submit" class="btn btn-rimagine">Create design</button>
+                    <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+                </div>
+            </div>
+
+            <details open>
+                <summary class="fw-semibold">Photo tips for the best result</summary>
+                <ul class="small text-muted mt-2">
+                    <li>Stand at the car's side, in the middle, with the camera at knee height.</li>
+                    <li>Whole car in the frame; the car fills about 70 to 80% of the width.</li>
+                    <li>Landscape photo, ideally 1000 px wide or more (phone photos are usually much bigger).</li>
+                    <li>Daylight, no hard shadow across the car, no night photos.</li>
+                    <li>Flat area, nothing in front of the wheels.</li>
+                    <li>Do not zoom. Step back instead.</li>
+                </ul>
+            </details>
+
+            <div class="alert alert-light border small mt-3 mb-0">
+                🔒 Car photos can show number plates. Keep that in mind before sharing a design.
+            </div>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/editor/photo-box.js" asp-append-version="true"></script>
+}

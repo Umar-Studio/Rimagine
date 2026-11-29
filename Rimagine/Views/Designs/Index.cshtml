@@ -1,0 +1,37 @@
+﻿@model IEnumerable<Design>
+@{
+    ViewData["Title"] = "Designs";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">Designs</h1>
+    <a asp-action="New" class="btn btn-rimagine">+ New design</a>
+</div>
+
+@if (!Model.Any())
+{
+    <div class="alert alert-light border">
+        No designs yet. Click <strong>+ New design</strong> to start with a car photo.
+    </div>
+}
+else
+{
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 g-3">
+        @foreach (var d in Model)
+        {
+            <div class="col">
+                <div class="card h-100 shadow-sm">
+                    <img src="@Url.Content("~/" + d.CarImagePath)" class="card-img-top design-thumb" alt="Car photo" />
+                    <div class="card-body">
+                        <h2 class="h6 mb-1">@(string.IsNullOrWhiteSpace(d.CustomerLabel) ? "Untitled design" : d.CustomerLabel)</h2>
+                        <div class="small text-muted">Car faces @(d.CarFacing.ToString().ToLower())</div>
+                        <div class="small text-muted">@d.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</div>
+                    </div>
+                    <div class="card-footer bg-white border-0">
+                        <a asp-action="Editor" asp-route-id="@d.Id" class="btn btn-sm btn-rimagine w-100">Open</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}

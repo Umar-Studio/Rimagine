@@ -5,8 +5,8 @@
     var message = document.getElementById("photoMessage");
 
     var MAX_BYTES = 8 * 1024 * 1024; // 8 MB
-    var MIN_WIDTH_REJECT = 600;  // below this the photo is refused
-    var MIN_WIDTH_WARN = 1000;   // below this show a warning
+    var MIN_WIDTH_REJECT = 600;      // below this the photo is refused
+    var MIN_WIDTH_WARN = 1000;       // below this we show a warning
     var ALLOWED_TYPES = ["image/png", "image/jpeg", "image/webp"];
     var currentUrl = null;
 
@@ -20,6 +20,19 @@
         message.textContent = "";
     }
 
+    // Forget the chosen file and show the empty box again
+    function resetBox() {
+        input.value = "";
+        preview.removeAttribute("src");
+        preview.classList.add("d-none");
+        emptyText.classList.remove("d-none");
+
+        if (currentUrl) {
+            URL.revokeObjectURL(currentUrl);
+            currentUrl = null;
+        }
+    }
+
     input.addEventListener("change", function () {
         var file = input.files[0];
         if (!file) {
@@ -29,12 +42,12 @@
 
         if (ALLOWED_TYPES.indexOf(file.type) === -1) {
             showMessage("Please choose a PNG, JPG or WEBP photo.", "danger");
-            input.value = "";
+            resetBox();
             return;
         }
         if (file.size > MAX_BYTES) {
             showMessage("The photo is too large. Maximum size is 8 MB.", "danger");
-            input.value = "";
+            resetBox();
             return;
         }
 
@@ -46,7 +59,7 @@
             if (img.naturalWidth < MIN_WIDTH_REJECT) {
                 showMessage("The photo is under " + MIN_WIDTH_REJECT + " px wide. Please use a bigger photo.", "danger");
                 URL.revokeObjectURL(url);
-                input.value = "";
+                resetBox();
                 return;
             }
 
@@ -62,6 +75,7 @@
             var warnings = [];
             if (img.naturalWidth < MIN_WIDTH_WARN) {
                 warnings.push("The photo is under " + MIN_WIDTH_WARN + " px wide, so quality may be low.");
+            }
             if (img.naturalHeight > img.naturalWidth) {
                 warnings.push("This is a portrait photo. A landscape photo works best.");
             }
@@ -73,7 +87,7 @@
         img.onerror = function () {
             showMessage("This file could not be read as an image.", "danger");
             URL.revokeObjectURL(url);
-            input.value = "";
+            resetBox();
         };
 
         img.src = url;
