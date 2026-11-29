@@ -1,0 +1,13 @@
+﻿@model ProductListViewModel
+@{
+    ViewData["Title"] = "Catalog";
+}
+
+<div class="mb-4">
+    <h1 class="h3 mb-1">Product catalog</h1>
+    <p class="text-muted mb-0">Browse our accessories and ask us to show them on your car.</p>
+</div>
+
+@await Component.InvokeAsync("CategoryMenu", new { controllerName = "Catalog", selected = Model.SelectedCategory })
+
+<partial name="_ProductCards" model="Model.Products" />

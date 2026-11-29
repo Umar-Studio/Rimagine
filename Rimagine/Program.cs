@@ -35,6 +35,7 @@ namespace Rimagine
             builder.Services.AddSingleton<IDbConnectionFactory, SqlConnectionFactory>();
             builder.Services.AddScoped<IProductRepository, ProductRepository>();
             builder.Services.AddScoped<IProductService, ProductService>();
+            builder.Services.AddScoped<IFileService, FileService>();
             builder.Services.AddControllersWithViews();
 
             var app = builder.Build();
@@ -52,6 +53,7 @@ namespace Rimagine
             }
 
             app.UseHttpsRedirection();
+            app.UseStaticFiles();
             app.UseRouting();
 
             app.UseAuthentication();

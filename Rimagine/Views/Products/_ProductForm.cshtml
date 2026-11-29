@@ -1,0 +1,79 @@
+﻿@model ProductFormViewModel
+
+<div class="card shadow-sm" style="max-width: 640px;">
+    <div class="card-body p-4">
+        <form asp-action="@(Model.Id == 0 ? "Create" : "Edit")" method="post" enctype="multipart/form-data">
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+
+            <input type="hidden" asp-for="Id" />
+            <input type="hidden" asp-for="ExistingImagePath" />
+
+            <div class="mb-3">
+                <label asp-for="Name" class="form-label"></label>
+                <input asp-for="Name" class="form-control" placeholder="e.g. 17 inch Sport Rim" />
+                <span asp-validation-for="Name" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Category" class="form-label"></label>
+                <select asp-for="Category" asp-items="Html.GetEnumSelectList<ProductCategory>()" class="form-select">
+                    <option value="">-- Choose a category --</option>
+                </select>
+                <span asp-validation-for="Category" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Price" class="form-label"></label>
+                <input asp-for="Price" class="form-control" />
+                <span asp-validation-for="Price" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3">
+                <label asp-for="Description" class="form-label"></label>
+                <textarea asp-for="Description" class="form-control" rows="3"></textarea>
+                <span asp-validation-for="Description" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3 d-none" id="tintBox">
+                <label asp-for="TintPercent" class="form-label"></label>
+                <select asp-for="TintPercent" class="form-select">
+                    <option value="">-- Choose --</option>
+                    <option value="5">5% (almost clear)</option>
+                    <option value="20">20% (light)</option>
+                    <option value="35">35% (medium)</option>
+                    <option value="50">50% (dark)</option>
+                </select>
+                <span asp-validation-for="TintPercent" class="text-danger"></span>
+            </div>
+
+            <div class="mb-3 d-none" id="wrapBox">
+                <label asp-for="WrapColorHex" class="form-label"></label>
+                <input asp-for="WrapColorHex" type="color" class="form-control form-control-color"
+                       value="@(Model.WrapColorHex ?? "#ffffff")" />
+                <div class="form-text">For a texture wrap (like carbon), upload a PNG below as well.</div>
+            </div>
+
+            <div class="mb-3" id="imageBox">
+                <label asp-for="ImageFile" class="form-label"></label>
+                @if (!string.IsNullOrEmpty(Model.ExistingImagePath))
+                {
+                    <div class="mb-2">
+                        <img src="@Url.Content("~/" + Model.ExistingImagePath)" alt="Current image"
+                             class="img-thumbnail" style="max-height:120px;" />
+                        <div class="form-text">Choose a new file only if you want to replace this image.</div>
+                    </div>
+                }
+                <input asp-for="ImageFile" class="form-control" accept="image/png" />
+                <div class="form-text">Transparent PNG, facing right. Maximum 2 MB.</div>
+            </div>
+
+            <div class="form-check mb-4">
+                <input asp-for="IsActive" class="form-check-input" />
+                <label asp-for="IsActive" class="form-check-label"></label>
+            </div>
+
+            <button type="submit" class="btn btn-rimagine">Save</button>
+            <a asp-action="Index" class="btn btn-outline-secondary">Cancel</a>
+        </form>
+    </div>
+</div>

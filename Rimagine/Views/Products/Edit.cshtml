@@ -1,0 +1,13 @@
+﻿@model ProductFormViewModel
+@{
+    ViewData["Title"] = "Edit product";
+}
+
+<h1 class="h3 mb-3">Edit product</h1>
+
+<partial name="_ProductForm" model="Model" />
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <script src="~/js/product-form.js" asp-append-version="true"></script>
+}

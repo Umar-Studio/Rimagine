@@ -1,0 +1,17 @@
+﻿@model CategoryMenuViewModel
+
+<ul class="nav nav-pills category-menu mb-3 @Model.CssClass">
+    <li class="nav-item">
+        <a class="nav-link @(Model.Selected == null ? "active" : "")"
+           asp-controller="@Model.ControllerName" asp-action="@Model.ActionName"
+           data-category="">All</a>
+    </li>
+    @foreach (ProductCategory c in Enum.GetValues<ProductCategory>())
+    {
+        <li class="nav-item">
+            <a class="nav-link @(Model.Selected == c ? "active" : "")"
+               asp-controller="@Model.ControllerName" asp-action="@Model.ActionName"
+               asp-route-category="@((int)c)" data-category="@((int)c)">@c.GetDisplayName()</a>
+        </li>
+    }
+</ul>

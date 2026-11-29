@@ -1,0 +1,30 @@
+﻿@model IEnumerable<Product>
+
+@if (!Model.Any())
+{
+    <div class="text-muted small p-2">No active products in this category.</div>
+}
+else
+{
+    <div class="d-grid gap-2">
+        @foreach (var p in Model)
+        {
+            <button type="button" class="product-thumb"
+                    data-id="@p.Id" data-name="@p.Name" data-category="@((int)p.Category)">
+                @if (p.ImagePath != null)
+                {
+                    <img src="@Url.Content("~/" + p.ImagePath)" alt="" />
+                }
+                else if (p.WrapColorHex != null)
+                {
+                    <span class="swatch" style="background:@p.WrapColorHex"></span>
+                }
+                else
+                {
+                    <span class="swatch d-flex align-items-center justify-content-center bg-dark text-white small">@(p.TintPercent)%</span>
+                }
+                <span class="small fw-semibold">@p.Name</span>
+            </button>
+        }
+    </div>
+}

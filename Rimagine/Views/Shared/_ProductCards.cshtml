@@ -1,0 +1,43 @@
+﻿@model IEnumerable<Product>
+
+@if (!Model.Any())
+{
+    <div class="alert alert-light border">No products in this category yet.</div>
+}
+else
+{
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4 g-3">
+        @foreach (var p in Model)
+        {
+            <div class="col">
+                <div class="card h-100 catalog-card shadow-sm">
+                    @if (p.ImagePath != null)
+                    {
+                        <img src="@Url.Content("~/" + p.ImagePath)" class="card-img-top p-2" alt="@p.Name" />
+                    }
+                    else if (p.WrapColorHex != null)
+                    {
+                        <div class="card-img-top" style="height:160px; background:@p.WrapColorHex"></div>
+                    }
+                    else if (p.TintPercent != null)
+                    {
+                        <div class="card-img-top d-flex align-items-center justify-content-center bg-dark text-white"
+                             style="height:160px">
+                            <span class="fs-3">@(p.TintPercent)% tint</span>
+                        </div>
+                    }
+
+                    <div class="card-body">
+                        <div class="small text-muted">@p.Category.GetDisplayName()</div>
+                        <h2 class="h6 mb-1">@p.Name</h2>
+                        @if (!string.IsNullOrWhiteSpace(p.Description))
+                        {
+                            <p class="small text-muted mb-2">@p.Description</p>
+                        }
+                        <div class="fw-semibold">PKR @p.Price.ToString("N0")</div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}

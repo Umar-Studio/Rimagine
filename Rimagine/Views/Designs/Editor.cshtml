@@ -1,0 +1,58 @@
+﻿@{
+    ViewData["Title"] = "Studio";
+}
+
+<div class="row g-3">
+
+    <!-- LEFT: side catalog -->
+    <div class="col-lg-3">
+        <div class="card shadow-sm">
+            <div class="card-header fw-semibold">Products</div>
+            <div class="card-body">
+                @await Component.InvokeAsync("CategoryMenu", new
+                {
+                    controllerName = "Designs",
+                                actionName = "ProductPanel",
+                                cssClass = "flex-column"
+                                })
+
+                <div id="productList" data-url="@Url.Action("ProductPanel", "Designs")"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CENTER: image box -->
+    <div class="col-lg-9">
+        <div id="banner" class="alert alert-info py-2">
+            Choose a car photo, then pick a product from the left.
+        </div>
+
+        <div id="photoMessage" class="d-none"></div>
+
+        <label id="photoBox" for="photoInput" class="photo-box">
+            <span id="photoEmpty" class="text-muted text-center p-4">
+                <span class="d-block fs-1">📷</span>
+                Click here to choose the car photo
+            </span>
+            <img id="photoPreview" class="d-none" alt="Car photo" />
+        </label>
+        <input id="photoInput" type="file" class="d-none" accept="image/png,image/jpeg,image/webp" />
+
+        <details class="mt-3">
+            <summary class="fw-semibold">Photo tips for the best result</summary>
+            <ul class="small text-muted mt-2">
+                <li>Stand at the car's side, in the middle, with the camera at knee height.</li>
+                <li>Whole car in the frame; the car fills about 70 to 80% of the width.</li>
+                <li>Landscape photo, at least 1200 px wide.</li>
+                <li>Daylight, no hard shadow across the car, no night photos.</li>
+                <li>Flat area, nothing in front of the wheels.</li>
+                <li>Do not zoom. Step back instead.</li>
+            </ul>
+        </details>
+    </div>
+</div>
+
+@section Scripts {
+    <script src="~/js/editor/photo-box.js" asp-append-version="true"></script>
+    <script src="~/js/editor/panel.js" asp-append-version="true"></script>
+}

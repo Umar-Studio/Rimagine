@@ -1,7 +1,8 @@
-﻿using Rimagine.Models;
+﻿using Rimagine.Models.Entities;
+using Rimagine.Models;
 using Rimagine.Models.Enums;
 using Rimagine.Repositories;
-using Rimagine.Models.Entities;
+
 using System.Text.RegularExpressions;
 
 namespace Rimagine.Services
@@ -10,8 +11,8 @@ namespace Rimagine.Services
     {
         Task<IEnumerable<Product>> GetAllAsync(ProductCategory? category = null, bool onlyActive = false);
         Task<Product?> GetByIdAsync(int id);
-        Task<OperationResult> AddAsync(Product product);
-        Task<OperationResult> UpdateAsync(Product product);
+        Task<OperationResult> AddAsync(Product product, IFormFile? image = null);
+        Task<OperationResult> UpdateAsync(Product product, IFormFile? image = null);
         Task<bool> DeleteAsync(int id);
         Task<bool> SetActiveAsync(int id, bool isActive);
     }
@@ -22,10 +23,12 @@ namespace Rimagine.Services
         private static readonly Regex HexColor = new("^#[0-9A-Fa-f]{6}$");
 
         private readonly IProductRepository _repository;
+        private readonly IFileService _fileService;
 
-        public ProductService(IProductRepository repository)
+        public ProductService(IProductRepository repository, IFileService fileService)
         {
             _repository = repository;
+            _fileService = fileService;
         }
 
         public Task<IEnumerable<Product>> GetAllAsync(ProductCategory? category = null, bool onlyActive = false)
@@ -38,11 +41,29 @@ namespace Rimagine.Services
             return _repository.GetByIdAsync(id);
         }
 
-        public async Task<OperationResult> AddAsync(Product product)
+        public async Task<OperationResult> AddAsync(Product product, IFormFile? image = null)
         {
+            string? newPath = null;
+
+            // Tint products never have an image
+            if (image is { Length: > 0 } && product.Category != ProductCategory.Tint)
+            {
+                var saved = await _fileService.SaveProductImageAsync(image);
+                if (!saved.Success)
+                {
+                    return OperationResult.Fail(saved.Error!);
+                }
+                newPath = saved.Path;
+                product.ImagePath = newPath;
+            }
+
             var check = ValidateAndClean(product);
             if (!check.Success)
             {
+                if (newPath != null)
+                {
+                    _fileService.DeleteProductImage(newPath);
+                }
                 return check;
             }
 
@@ -50,21 +71,72 @@ namespace Rimagine.Services
             return OperationResult.Ok();
         }
 
-        public async Task<OperationResult> UpdateAsync(Product product)
+        public async Task<OperationResult> UpdateAsync(Product product, IFormFile? image = null)
         {
+            var existing = await _repository.GetByIdAsync(product.Id);
+            if (existing == null)
+            {
+                return OperationResult.Fail("Product not found.");
+            }
+
+            // Keep the old image unless a new one is uploaded
+            product.ImagePath = existing.ImagePath;
+            string? newPath = null;
+
+            if (image is { Length: > 0 } && product.Category != ProductCategory.Tint)
+            {
+                var saved = await _fileService.SaveProductImageAsync(image);
+                if (!saved.Success)
+                {
+                    return OperationResult.Fail(saved.Error!);
+                }
+                newPath = saved.Path;
+                product.ImagePath = newPath;
+            }
+
             var check = ValidateAndClean(product);
             if (!check.Success)
             {
+                if (newPath != null)
+                {
+                    _fileService.DeleteProductImage(newPath);
+                }
                 return check;
             }
 
             var updated = await _repository.UpdateAsync(product);
-            return updated ? OperationResult.Ok() : OperationResult.Fail("Product not found.");
+            if (!updated)
+            {
+                if (newPath != null)
+                {
+                    _fileService.DeleteProductImage(newPath);
+                }
+                return OperationResult.Fail("Product not found.");
+            }
+
+            // The old file is not needed any more if it was replaced or removed
+            if (existing.ImagePath != null && existing.ImagePath != product.ImagePath)
+            {
+                _fileService.DeleteProductImage(existing.ImagePath);
+            }
+
+            return OperationResult.Ok();
         }
 
-        public Task<bool> DeleteAsync(int id)
+        public async Task<bool> DeleteAsync(int id)
         {
-            return _repository.DeleteAsync(id);
+            var product = await _repository.GetByIdAsync(id);
+            if (product == null)
+            {
+                return false;
+            }
+
+            var deleted = await _repository.DeleteAsync(id);
+            if (deleted && product.ImagePath != null)
+            {
+                _fileService.DeleteProductImage(product.ImagePath);
+            }
+            return deleted;
         }
 
         public Task<bool> SetActiveAsync(int id, bool isActive)
@@ -99,6 +171,7 @@ namespace Rimagine.Services
                             return OperationResult.Fail("Tint must be 5, 20, 35 or 50 percent.");
                         }
                         p.WrapColorHex = null;
+                        p.ImagePath = null;
                         break;
                     }
                 case ProductCategory.Wrap:
