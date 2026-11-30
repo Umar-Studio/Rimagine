@@ -1,13 +1,12 @@
 ﻿@model Design
 @{
     ViewData["Title"] = "Studio";
-    var facingText = Model.CarFacing == CarFacing.Left ? "faces left" : "faces right";
 }
 
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <h1 class="h4 mb-0">@(string.IsNullOrWhiteSpace(Model.CustomerLabel) ? "Untitled design" : Model.CustomerLabel)</h1>
-        <small class="text-muted">Car @facingText</small>
+        <small class="text-muted">Car faces @(Model.CarFacing.ToString().ToLower())</small>
     </div>
     <a asp-action="Index" class="btn btn-outline-secondary btn-sm">← All designs</a>
 </div>
@@ -31,18 +30,22 @@
         </div>
     </div>
 
-    <!-- CENTER: the car photo -->
+    <!-- CENTER: the canvas -->
     <div class="col-lg-9">
         <div id="banner" class="alert alert-info py-2">
             Pick a product from the left. The placing tools arrive in the next days.
         </div>
 
-        <div class="photo-box photo-box-static">
-            <img src="@Url.Content("~/" + Model.CarImagePath)" alt="Car photo" />
+        <div id="editorRoot" class="editor-stage"
+             data-photo-url="@Url.Content("~/" + Model.CarImagePath)">
+            <canvas id="editorCanvas"></canvas>
         </div>
+        <div id="editorStatus" class="small text-muted mt-2"></div>
     </div>
 </div>
 
 @section Scripts {
+    <script src="~/lib/fabric/fabric.min.js"></script>
     <script src="~/js/editor/panel.js" asp-append-version="true"></script>
+    <script type="module" src="~/js/editor/editor.js" asp-append-version="true"></script>
 }

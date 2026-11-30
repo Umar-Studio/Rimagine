@@ -132,3 +132,14 @@ body {
     height: 180px;
     object-fit: cover;
 }
+
+/* Rimagine - Editor canvas */
+.editor-stage {
+    background: #f1f5f9;
+    border-radius: 12px;
+    overflow-x: auto;
+}
+
+    .editor-stage .canvas-container {
+        margin: 0 auto;
+    }

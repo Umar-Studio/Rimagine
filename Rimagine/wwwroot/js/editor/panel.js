@@ -1,7 +1,6 @@
 ﻿document.addEventListener("DOMContentLoaded", function () {
     var menu = document.querySelector(".category-menu");
     var list = document.getElementById("productList");
-    var banner = document.getElementById("banner");
 
     // Ask the server for the products of one category and show them
     async function loadCategory(category) {
@@ -34,7 +33,7 @@
             return;
         }
 
-        event.preventDefault(); // do not follow the link, we use Ajax instead
+        event.preventDefault();
 
         menu.querySelectorAll(".nav-link").forEach(function (a) {
             a.classList.remove("active");
@@ -56,7 +55,17 @@
         });
         button.classList.add("active");
 
-        banner.textContent = "Selected: " + button.dataset.name + ". The placing tools arrive in Week 2.";
+        // Announce the choice. The editor listens; the panel does not know who.
+        document.dispatchEvent(new CustomEvent("product:selected", {
+            detail: {
+                id: Number(button.dataset.id),
+                name: button.dataset.name,
+                category: Number(button.dataset.category),
+                imageUrl: button.dataset.image || null,
+                color: button.dataset.color || null,
+                tint: button.dataset.tint ? Number(button.dataset.tint) : null
+            }
+        }));
     });
 
     // 3) Start with Alloy Wheels

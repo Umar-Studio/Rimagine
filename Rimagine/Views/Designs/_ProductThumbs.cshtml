@@ -10,7 +10,12 @@ else
         @foreach (var p in Model)
         {
             <button type="button" class="product-thumb"
-                    data-id="@p.Id" data-name="@p.Name" data-category="@((int)p.Category)">
+                    data-id="@p.Id"
+                    data-name="@p.Name"
+                    data-category="@((int)p.Category)"
+                    data-image="@(p.ImagePath != null ? Url.Content("~/" + p.ImagePath) : "")"
+                    data-color="@p.WrapColorHex"
+                    data-tint="@p.TintPercent">
                 @if (p.ImagePath != null)
                 {
                     <img src="@Url.Content("~/" + p.ImagePath)" alt="" />
