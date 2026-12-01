@@ -54,7 +54,6 @@ namespace Rimagine.Controllers
 
             return RedirectToAction(nameof(Editor), new { id = design.Id });
         }
-
         public async Task<IActionResult> Editor(int id)
         {
             var design = await _designs.GetByIdAsync(id);
@@ -62,7 +61,24 @@ namespace Rimagine.Controllers
             {
                 return NotFound();
             }
-            return View(design);
+
+            var products = await _products.GetAllAsync();
+
+            var model = new DesignEditorViewModel
+            {
+                Design = design,
+                Products = products.Select(p => new EditorProductViewModel
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    Category = (int)p.Category,
+                    ImageUrl = p.ImagePath != null ? Url.Content("~/" + p.ImagePath) : null,
+                    Color = p.WrapColorHex,
+                    Tint = p.TintPercent
+                }).ToList()
+            };
+
+            return View(model);
         }
 
         public async Task<IActionResult> ProductPanel(ProductCategory? category)
