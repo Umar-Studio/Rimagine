@@ -1,0 +1,33 @@
+﻿// Which products belong to which tool, and the slot-rule helpers.
+
+// Must match Models/Enums/ProductCategory.cs
+export const CATEGORY = {
+    Wheels: 1,
+    Spoiler: 2,
+    FrontLip: 3,
+    RearLip: 4,
+    MirrorCap: 5,
+    Decal: 6,
+    Tint: 7,
+    Wrap: 8
+};
+
+// These categories are placed with two clicks
+export const TWO_POINT_CATEGORIES = [
+    CATEGORY.Spoiler,
+    CATEGORY.FrontLip,
+    CATEGORY.RearLip,
+    CATEGORY.MirrorCap,
+    CATEGORY.Decal
+];
+
+export const MAX_DECALS = 3;
+
+// All items on the car whose product belongs to the given category.
+// (An item stores only productId. The category is looked up in the catalog.)
+export function itemsOfCategory(design, catalog, category) {
+    return design.items.filter(function (item) {
+        const product = catalog.get(item.productId);
+        return product !== undefined && product.category === category;
+    });
+}

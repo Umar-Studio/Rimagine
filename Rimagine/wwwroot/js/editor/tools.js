@@ -2,60 +2,77 @@
 // A tool is a small state machine: it waits for clicks, tells the user what to click next
 // (through setPrompt), and adds items to the design object.
 
-import { wheelFromClicks, distance } from "./placement.js";
+import { wheelFromClicks, pointFromClicks, distance } from "./placement.js";
 
-const MIN_RIM_RADIUS = 10; // in photo pixels; a smaller circle is surely a mistake
+const MIN_RIM_RADIUS = 10;   // photo pixels; a smaller circle is surely a mistake
+const MIN_POINT_LENGTH = 20; // photo pixels; two clicks closer than this are surely a mistake
 
+// ---------- small helpers shared by the tools ----------
+
+// A blue dot that keeps the same size on screen, whatever the zoom
+function makeDot(canvas, point) {
+    const zoom = canvas.getZoom();
+    return new fabric.Circle({
+        left: point.x,
+        top: point.y,
+        radius: 6 / zoom,
+        fill: "#0ea5e9",
+        stroke: "#ffffff",
+        strokeWidth: 2 / zoom,
+        originX: "center",
+        originY: "center",
+        selectable: false,
+        evented: false
+    });
+}
+
+function setCrosshair(canvas, on) {
+    const cursor = on ? "crosshair" : "default";
+    canvas.defaultCursor = cursor;
+    canvas.hoverCursor = cursor;
+}
+
+function removeShapes(canvas, shapes) {
+    shapes.forEach(function (shape) {
+        canvas.remove(shape);
+    });
+}
+
+// Ignore right and middle mouse buttons (touch events have no button)
+function isLeftClick(opt) {
+    return opt.e.button === undefined || opt.e.button === 0;
+}
+
+// ======================================================
+// Wheel tool: centre of front wheel, rim edge, centre of rear wheel
+// ======================================================
 export function createWheelTool({ canvas, design, product, setPrompt, onChange, onFinished }) {
-    let step = "centre1";   // centre1 -> edge -> centre2
+    let step = "centre1";   // centre1 -> edge -> centre2 -> done
     let centre1 = null;     // first click: centre of the front wheel
     let rimRadius = 0;      // measured from the second click
     let pointer = null;     // mouse position while we wait for the edge click
+    let firstWheel = null;  // the first wheel item we added
     let placed = 0;         // how many wheels were placed
-    let guides = [];        // temporary helper shapes (they are NOT part of the design)
+    let guides = [];        // temporary helper shapes (NOT part of the design)
 
-    // ----- the design object changes here (the model) -----
     function addWheel(cx, cy, r) {
-        design.items.push({
-            type: "wheel",
-            productId: product.id,
-            cx: cx,
-            cy: cy,
-            r: r,
-            squash: 1,
-            spin: 0
-        });
+        const item = { type: "wheel", productId: product.id, cx: cx, cy: cy, r: r, squash: 1, spin: 0 };
+        design.items.push(item);
+        if (firstWheel === null) {
+            firstWheel = item;
+        }
         placed += 1;
         onChange();
     }
 
-    // ----- helper shapes that guide the user's eye -----
-    function makeDot(point) {
-        const zoom = canvas.getZoom(); // dividing by zoom keeps the size constant on screen
-        return new fabric.Circle({
-            left: point.x,
-            top: point.y,
-            radius: 6 / zoom,
-            fill: "#0ea5e9",
-            stroke: "#ffffff",
-            strokeWidth: 2 / zoom,
-            originX: "center",
-            originY: "center",
-            selectable: false,
-            evented: false
-        });
-    }
-
     // Called by the editor at the end of every render()
     function drawGuides() {
-        guides.forEach(function (g) {
-            canvas.remove(g);
-        });
+        removeShapes(canvas, guides);
         guides = [];
 
         if (step === "edge" && centre1) {
             const zoom = canvas.getZoom();
-            guides.push(makeDot(centre1));
+            guides.push(makeDot(canvas, centre1));
 
             if (pointer) {
                 guides.push(new fabric.Circle({
@@ -79,15 +96,11 @@ export function createWheelTool({ canvas, design, product, setPrompt, onChange, 
         });
     }
 
-    // ----- mouse handlers -----
     function onMouseDown(opt) {
-        // ignore right and middle mouse buttons (touch events have no button)
-        if (opt.e.button !== undefined && opt.e.button !== 0) {
+        if (!isLeftClick(opt)) {
             return;
         }
-
-        // already converted to PHOTO pixels by Fabric
-        const p = canvas.getPointer(opt.e);
+        const p = canvas.getPointer(opt.e); // already in PHOTO pixels
 
         if (step === "centre1") {
             centre1 = { x: p.x, y: p.y };
@@ -109,9 +122,10 @@ export function createWheelTool({ canvas, design, product, setPrompt, onChange, 
             addWheel(wheel.cx, wheel.cy, wheel.r);
             setPrompt("Click the CENTRE of the rear wheel. (Press Esc to stop with one wheel.)");
         } else if (step === "centre2") {
+            step = "done";
             addWheel(p.x, p.y, rimRadius); // same size as the first wheel
             cleanup();
-            onFinished("Both wheels placed. Fine-tune them with the Squash and Spin sliders.");
+            onFinished("Both wheels placed. Fine-tune them with the Squash and Spin sliders.", firstWheel);
         }
     }
 
@@ -124,35 +138,135 @@ export function createWheelTool({ canvas, design, product, setPrompt, onChange, 
         canvas.requestRenderAll();
     }
 
-    // ----- start and stop -----
     function start() {
         canvas.on("mouse:down", onMouseDown);
         canvas.on("mouse:move", onMouseMove);
-        canvas.defaultCursor = "crosshair";
-        canvas.hoverCursor = "crosshair";
+        setCrosshair(canvas, true);
         setPrompt("Click the CENTRE of the front wheel.");
     }
 
     function cleanup() {
         canvas.off("mouse:down", onMouseDown);
         canvas.off("mouse:move", onMouseMove);
-        canvas.defaultCursor = "default";
-        canvas.hoverCursor = "default";
-
-        guides.forEach(function (g) {
-            canvas.remove(g);
-        });
+        setCrosshair(canvas, false);
+        removeShapes(canvas, guides);
         guides = [];
         canvas.requestRenderAll();
     }
 
     function cancel() {
+        step = "done";
         cleanup();
         if (placed === 0) {
-            onFinished("Wheel tool cancelled. Pick a rim to start again.");
+            onFinished("Wheel tool cancelled. Pick a rim to start again.", null);
         } else {
-            onFinished("One wheel placed. To place both again, remove it with ✕ and pick the rim again.");
+            onFinished("One wheel placed. To place both again, remove it with ✕ and pick the rim again.", firstWheel);
         }
+    }
+
+    return { start: start, cancel: cancel, drawGuides: drawGuides };
+}
+
+// ======================================================
+// Two-Point tool: left end, right end
+// (spoiler, front lip, rear diffuser, mirror caps, decals)
+// ======================================================
+export function createPointTool({ canvas, design, product, setPrompt, onChange, onFinished }) {
+    let step = "left";      // left -> right -> done
+    let pointA = null;      // first click
+    let pointer = null;     // mouse position while we wait for the second click
+    let guides = [];
+
+    function drawGuides() {
+        removeShapes(canvas, guides);
+        guides = [];
+
+        if (step === "right" && pointA) {
+            const zoom = canvas.getZoom();
+            guides.push(makeDot(canvas, pointA));
+
+            if (pointer) {
+                guides.push(new fabric.Line([pointA.x, pointA.y, pointer.x, pointer.y], {
+                    stroke: "#0ea5e9",
+                    strokeWidth: 2 / zoom,
+                    strokeDashArray: [8 / zoom, 6 / zoom],
+                    selectable: false,
+                    evented: false
+                }));
+            }
+        }
+
+        guides.forEach(function (g) {
+            canvas.add(g);
+        });
+    }
+
+    function onMouseDown(opt) {
+        if (!isLeftClick(opt)) {
+            return;
+        }
+        const p = canvas.getPointer(opt.e);
+
+        if (step === "left") {
+            pointA = { x: p.x, y: p.y };
+            pointer = null;
+            step = "right";
+            setPrompt("Click where the RIGHT end should go.");
+            drawGuides();
+            canvas.requestRenderAll();
+        } else if (step === "right") {
+            if (distance(pointA, p) < MIN_POINT_LENGTH) {
+                setPrompt("The two points are too close. Click where the RIGHT end should go.");
+                return;
+            }
+
+            const points = pointFromClicks(pointA, p); // A is always the left one
+            const item = {
+                type: "point",
+                productId: product.id,
+                ax: points.ax,
+                ay: points.ay,
+                bx: points.bx,
+                by: points.by
+            };
+
+            step = "done";
+            design.items.push(item);
+            cleanup();
+            onChange();
+            onFinished("Placed " + product.name + ". If it looks backwards, the car facing of this design may be wrong.", item);
+        }
+    }
+
+    function onMouseMove(opt) {
+        if (step !== "right") {
+            return;
+        }
+        pointer = canvas.getPointer(opt.e);
+        drawGuides();
+        canvas.requestRenderAll();
+    }
+
+    function start() {
+        canvas.on("mouse:down", onMouseDown);
+        canvas.on("mouse:move", onMouseMove);
+        setCrosshair(canvas, true);
+        setPrompt("Click where the LEFT end should go.");
+    }
+
+    function cleanup() {
+        canvas.off("mouse:down", onMouseDown);
+        canvas.off("mouse:move", onMouseMove);
+        setCrosshair(canvas, false);
+        removeShapes(canvas, guides);
+        guides = [];
+        canvas.requestRenderAll();
+    }
+
+    function cancel() {
+        step = "done";
+        cleanup();
+        onFinished("Tool cancelled. Pick a product to start again.", null);
     }
 
     return { start: start, cancel: cancel, drawGuides: drawGuides };

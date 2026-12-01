@@ -2,17 +2,20 @@
 // Rule: the UI changes the design object. render() draws it.
 // We never read positions back from canvas objects.
 
-import { wheelScale } from "./placement.js";
-import { createWheelTool } from "./tools.js";
+import { wheelScale, pointGeometry } from "./placement.js";
+import { createWheelTool, createPointTool } from "./tools.js";
 import { createItemsPanel } from "./items-panel.js";
+import { CATEGORY, TWO_POINT_CATEGORIES, MAX_DECALS, itemsOfCategory } from "./slots.js";
 
 const MAX_DISPLAY_WIDTH = 1100; // the photo is never shown wider than this on screen
-const CATEGORY = { Wheels: 1 }; // must match ProductCategory.cs
 
 const root = document.getElementById("editorRoot");
 const banner = document.getElementById("banner");
 const status = document.getElementById("editorStatus");
 const notice = document.getElementById("editorNotice");
+
+// Which way the car in the photo faces: "left" or "right" (saved with the design record)
+const carFacing = root.dataset.facing;
 
 // All products (active or not), embedded in the page by the server
 const catalog = new Map(
@@ -130,6 +133,43 @@ renderers.wheel = function (item) {
     }
 };
 
+// Two-Point items: spoiler, lips, diffuser, mirror caps, decals
+renderers.point = function (item) {
+    const product = catalog.get(item.productId);
+    if (!product || !product.imageUrl) {
+        renderWarnings.add("Product removed: a product used in this design is no longer in the shop.");
+        return;
+    }
+
+    const element = getImage(product.imageUrl);
+    if (!element) {
+        return; // still loading
+    }
+
+    const g = pointGeometry(item, element.naturalWidth);
+
+    canvas.add(new fabric.Image(element, {
+        originX: "center",
+        originY: "center",
+        left: g.centre.x,
+        top: g.centre.y,
+        scaleX: g.scale,
+        scaleY: g.scale,           // same scale on both axes: the shape is never stretched
+        angle: g.angle,
+        // Product PNGs face right, so mirror them for left-facing cars.
+        // Decals are the exception: their text and logos must never read backwards.
+        flipX: carFacing === "left" && product.category !== CATEGORY.Decal,
+        selectable: false,
+        evented: false
+    }));
+
+    if (g.length > element.naturalWidth) {
+        renderWarnings.add("The image of " + product.name + " is only " + element.naturalWidth +
+            " px wide but it is drawn about " + Math.round(g.length) +
+            " px wide, so it may look blurry. Use a bigger PNG.");
+    }
+};
+
 // Redraw everything from the design object
 function render() {
     // remove every object (the background photo is not an object, so it stays)
@@ -224,17 +264,28 @@ function loadPhoto(url) {
     element.src = url;
 }
 
-// ---------- 6) Tools ----------
+// ---------- 6) Tools and the slot rule ----------
 function stopTool() {
     if (activeTool) {
         activeTool.cancel(); // this calls onFinished below, which sets activeTool to null
     }
 }
 
-function startWheelTool(product) {
+// Runs when a tool ends (finished or cancelled)
+function onToolFinished(message, item) {
+    activeTool = null;
+    setBanner(message);
+
+    if (item) {
+        itemsPanel.select(item);
+    }
+    render(); // also removes the helper shapes
+}
+
+function runTool(createTool, product) {
     stopTool();
 
-    activeTool = createWheelTool({
+    activeTool = createTool({
         canvas: canvas,
         design: design,
         product: product,
@@ -242,40 +293,66 @@ function startWheelTool(product) {
             setBanner(text);
         },
         onChange: commit,
-        onFinished: function (message) {
-            activeTool = null;
-            setBanner(message);
-
-            const firstWheel = design.items.find(function (i) {
-                return i.type === "wheel";
-            });
-            if (firstWheel) {
-                itemsPanel.select(firstWheel);
-            }
-            render(); // also removes the helper shapes
-        }
+        onFinished: onToolFinished
     });
 
     activeTool.start();
 }
 
-function chooseWheel(product) {
-    const wheels = design.items.filter(function (i) {
-        return i.type === "wheel";
+// Slot rule: one product per category. Another product of the same category takes its place.
+function swapProducts(items, product) {
+    items.forEach(function (item) {
+        item.productId = product.id;
     });
+    commit();
+}
+
+function chooseWheel(product) {
+    const wheels = itemsOfCategory(design, catalog, CATEGORY.Wheels);
 
     if (wheels.length > 0) {
-        // Slot rule: only one rim product per car. Swap it on the wheels that are already placed.
         stopTool();
-        wheels.forEach(function (w) {
-            w.productId = product.id;
-        });
-        commit();
+        swapProducts(wheels, product);
         setBanner("Rim changed to " + product.name + ". To place the wheels again, remove them with ✕ first.");
         return;
     }
 
-    startWheelTool(product);
+    runTool(createWheelTool, product);
+}
+
+function choosePointProduct(product) {
+    const existing = itemsOfCategory(design, catalog, product.category);
+
+    // Decals are the exception: up to 3 are allowed
+    if (product.category === CATEGORY.Decal) {
+        if (existing.length >= MAX_DECALS) {
+            stopTool();
+            setBanner("A car can have up to " + MAX_DECALS + " decals. Remove one with ✕ first.", "warning");
+            return;
+        }
+        runTool(createPointTool, product);
+        return;
+    }
+
+    if (existing.length > 0) {
+        stopTool();
+        swapProducts(existing, product);
+        setBanner(product.name + " replaced the old one. To place it again, remove it with ✕ first.");
+        return;
+    }
+
+    runTool(createPointTool, product);
+}
+
+function chooseProduct(product) {
+    if (product.category === CATEGORY.Wheels) {
+        chooseWheel(product);
+    } else if (TWO_POINT_CATEGORIES.includes(product.category)) {
+        choosePointProduct(product);
+    } else {
+        stopTool();
+        setBanner("Selected: " + product.name + ". The tool for this category comes in Week 3.");
+    }
 }
 
 // ---------- 7) Wire everything ----------
@@ -283,15 +360,8 @@ function chooseWheel(product) {
 // The side panel announces a product choice
 document.addEventListener("product:selected", function (event) {
     const product = catalog.get(event.detail.id);
-    if (!product) {
-        return;
-    }
-
-    if (product.category === CATEGORY.Wheels) {
-        chooseWheel(product);
-    } else {
-        stopTool();
-        setBanner("Selected: " + product.name + ". The tool for this category comes in the next days.");
+    if (product) {
+        chooseProduct(product);
     }
 });
 

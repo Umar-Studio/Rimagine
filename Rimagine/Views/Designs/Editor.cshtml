@@ -37,7 +37,8 @@
         </div>
 
         <div id="editorRoot" class="editor-stage"
-             data-photo-url="@Url.Content("~/" + Model.Design.CarImagePath)">
+             data-photo-url="@Url.Content("~/" + Model.Design.CarImagePath)"
+             data-facing="@Model.Design.CarFacing.ToString().ToLower()">
             <canvas id="editorCanvas"></canvas>
         </div>
         <div id="editorStatus" class="small text-muted mt-2"></div>
@@ -59,7 +60,7 @@
                 <div class="card shadow-sm">
                     <div class="card-header fw-semibold">Selected item</div>
                     <div class="card-body">
-                        <div id="controlsHint" class="text-muted small">Select a wheel in the list to adjust it.</div>
+                        <div id="controlsHint" class="text-muted small">Select a wheel in the list to use Squash and Spin. Moving and resizing with dots arrives on Day 5.</div>
 
                         <div id="wheelControls" class="d-none">
                             <label for="squashRange" class="form-label mb-0">
