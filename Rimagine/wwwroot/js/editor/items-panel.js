@@ -1,36 +1,40 @@
 ﻿// The "On this car" list and the controls of the selected item.
 // It changes the design object and then asks the editor to redraw.
 
-export function createItemsPanel({ design, catalog, onChange, onEdited }) {
+export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect }) {
     const list = document.getElementById("itemsList");
     const emptyText = document.getElementById("itemsEmpty");
     const resetButton = document.getElementById("resetAll");
     const hint = document.getElementById("controlsHint");
     const wheelControls = document.getElementById("wheelControls");
+    const pointControls = document.getElementById("pointControls");
+    const flipButton = document.getElementById("flipButton");
     const squash = document.getElementById("squashRange");
     const squashValue = document.getElementById("squashValue");
     const spin = document.getElementById("spinRange");
     const spinValue = document.getElementById("spinValue");
 
-    let selected = null; // the selected item object (we keep the object, not the number, because numbers shift)
+    let selected = null; // the selected item object (we keep the object, not a number, because numbers shift)
 
     function productName(item) {
         const product = catalog.get(item.productId);
         return product ? product.name : "Product removed";
     }
 
-    // Show the sliders only when a wheel is selected
+    // Show the right controls for the selected item
     function showControls() {
         const isWheel = selected !== null && selected.type === "wheel";
+        const isPoint = selected !== null && selected.type === "point";
 
         wheelControls.classList.toggle("d-none", !isWheel);
-        hint.classList.toggle("d-none", isWheel);
+        pointControls.classList.toggle("d-none", !isPoint);
+        hint.classList.toggle("d-none", isWheel || isPoint);
 
         if (isWheel) {
             squash.value = selected.squash;
             squashValue.textContent = Number(selected.squash).toFixed(2);
             spin.value = selected.spin;
-            spinValue.textContent = selected.spin + "°";
+            spinValue.textContent = Math.round(selected.spin) + "°";
         }
     }
 
@@ -73,12 +77,18 @@ export function createItemsPanel({ design, catalog, onChange, onEdited }) {
         showControls();
     }
 
+    // Select an item (or null for "nothing"), then tell the editor so it can redraw the dots
     function select(item) {
         selected = item;
         refresh();
+        onSelect();
     }
 
-    // One listener on the stable parent (event delegation, like Day 5)
+    function getSelected() {
+        return selected;
+    }
+
+    // One listener on the stable parent (event delegation)
     list.addEventListener("click", function (event) {
         const row = event.target.closest("li[data-index]");
         if (!row) {
@@ -110,7 +120,15 @@ export function createItemsPanel({ design, catalog, onChange, onEdited }) {
             return;
         }
         selected.spin = Number(spin.value);
-        spinValue.textContent = selected.spin + "°";
+        spinValue.textContent = Math.round(selected.spin) + "°";
+        onEdited();
+    });
+
+    flipButton.addEventListener("click", function () {
+        if (selected === null || selected.type !== "point") {
+            return;
+        }
+        selected.flip = !selected.flip;
         onEdited();
     });
 
@@ -124,5 +142,5 @@ export function createItemsPanel({ design, catalog, onChange, onEdited }) {
         }
     });
 
-    return { refresh: refresh, select: select };
+    return { refresh: refresh, select: select, getSelected: getSelected };
 }

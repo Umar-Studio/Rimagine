@@ -8,8 +8,13 @@
         <h1 class="h4 mb-0">@(string.IsNullOrWhiteSpace(Model.Design.CustomerLabel) ? "Untitled design" : Model.Design.CustomerLabel)</h1>
         <small class="text-muted">Car faces @(Model.Design.CarFacing.ToString().ToLower())</small>
     </div>
-    <a asp-action="Index" class="btn btn-outline-secondary btn-sm">← All designs</a>
+    <div class="d-flex align-items-center">
+        <span id="saveStatus" class="small me-3 text-muted"></span>
+        <a asp-action="Index" class="btn btn-outline-secondary btn-sm">← All designs</a>
+    </div>
 </div>
+
+@Html.AntiForgeryToken()
 
 <div class="row g-3">
 
@@ -37,8 +42,11 @@
         </div>
 
         <div id="editorRoot" class="editor-stage"
+             data-design-id="@Model.Design.Id"
              data-photo-url="@Url.Content("~/" + Model.Design.CarImagePath)"
-             data-facing="@Model.Design.CarFacing.ToString().ToLower()">
+             data-facing="@Model.Design.CarFacing.ToString().ToLower()"
+             data-save-url="@Url.Action("Save", "Designs")"
+             data-layout-url="@Url.Action("Layout", "Designs", new { id = Model.Design.Id })">
             <canvas id="editorCanvas"></canvas>
         </div>
         <div id="editorStatus" class="small text-muted mt-2"></div>
@@ -60,7 +68,10 @@
                 <div class="card shadow-sm">
                     <div class="card-header fw-semibold">Selected item</div>
                     <div class="card-body">
-                        <div id="controlsHint" class="text-muted small">Select a wheel in the list to use Squash and Spin. Moving and resizing with dots arrives on Day 5.</div>
+                        <div id="controlsHint" class="text-muted small">
+                            Click an item on the photo or in the list. Drag its two dots to resize or move it,
+                            or drag the item itself.
+                        </div>
 
                         <div id="wheelControls" class="d-none">
                             <label for="squashRange" class="form-label mb-0">
@@ -75,6 +86,14 @@
 
                             <div class="form-text">
                                 Squash: for photos taken a little from the side. Spin: real wheels sit at different angles.
+                                Dots: centre = move, edge = resize.
+                            </div>
+                        </div>
+
+                        <div id="pointControls" class="d-none">
+                            <button type="button" id="flipButton" class="btn btn-outline-secondary btn-sm">Flip (mirror)</button>
+                            <div class="form-text mt-2">
+                                Use Flip if the part looks backwards. Dots: left end and right end (move, resize and rotate).
                             </div>
                         </div>
                     </div>

@@ -2,11 +2,9 @@
 // A tool is a small state machine: it waits for clicks, tells the user what to click next
 // (through setPrompt), and adds items to the design object.
 
-import { wheelFromClicks, pointFromClicks, distance } from "./placement.js";
+import { wheelFromClicks, pointFromClicks, distance, MIN_RIM_RADIUS } from "./placement.js";
 
-const MIN_RIM_RADIUS = 10;   // photo pixels; a smaller circle is surely a mistake
 const MIN_POINT_LENGTH = 20; // photo pixels; two clicks closer than this are surely a mistake
-
 // ---------- small helpers shared by the tools ----------
 
 // A blue dot that keeps the same size on screen, whatever the zoom

@@ -38,6 +38,7 @@ namespace Rimagine
             builder.Services.AddScoped<IFileService, FileService>();
             builder.Services.AddScoped<IDesignRepository, DesignRepository>();
             builder.Services.AddScoped<IDesignService, DesignService>();
+            builder.Services.AddAntiforgery(options => options.HeaderName = "RequestVerificationToken");
             builder.Services.AddControllersWithViews();
 
             var app = builder.Build();

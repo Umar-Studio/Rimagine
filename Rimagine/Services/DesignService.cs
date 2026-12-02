@@ -1,4 +1,5 @@
 ﻿using System.Security.Cryptography;
+using System.Text.Json;
 using Rimagine.Models;
 using Rimagine.Models.Entities;
 using Rimagine.Models.Enums;
@@ -11,12 +12,17 @@ namespace Rimagine.Services
         Task<IEnumerable<Design>> GetAllAsync();
         Task<Design?> GetByIdAsync(int id);
         Task<OperationResult> CreateAsync(Design design, IFormFile? photo);
+        Task<OperationResult> SaveLayoutAsync(int designId, string? layoutJson);
     }
 
     public class DesignService : IDesignService
     {
+        // No look-alike characters (0, O, 1, l, I) and nothing that needs URL encoding
         private const string TokenAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
         private const int TokenLength = 12;
+
+        private const int MaxLayoutChars = 4_000_000; // about 4 MB of text
+        private const int MaxItems = 50;
 
         private readonly IDesignRepository _repository;
         private readonly IFileService _fileService;
@@ -72,11 +78,48 @@ namespace Rimagine.Services
             }
             catch
             {
+                // The database failed: do not leave an orphan file on the disk
                 _fileService.DeleteCarPhoto(saved.Path!);
                 throw;
             }
 
             return OperationResult.Ok();
+        }
+
+        public async Task<OperationResult> SaveLayoutAsync(int designId, string? layoutJson)
+        {
+            if (string.IsNullOrWhiteSpace(layoutJson))
+            {
+                return OperationResult.Fail("The layout is empty.");
+            }
+            if (layoutJson.Length > MaxLayoutChars)
+            {
+                return OperationResult.Fail("The layout is too large.");
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(layoutJson);
+                var root = document.RootElement;
+
+                if (root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty("items", out var items)
+                    || items.ValueKind != JsonValueKind.Array)
+                {
+                    return OperationResult.Fail("The layout is not valid.");
+                }
+                if (items.GetArrayLength() > MaxItems)
+                {
+                    return OperationResult.Fail("The layout has too many items.");
+                }
+            }
+            catch (JsonException)
+            {
+                return OperationResult.Fail("The layout is not valid JSON.");
+            }
+
+            var saved = await _repository.UpdateLayoutAsync(designId, layoutJson);
+            return saved ? OperationResult.Ok() : OperationResult.Fail("Design not found.");
         }
 
         private static string GenerateToken()

@@ -7,5 +7,6 @@ namespace Rimagine.Repositories
         Task<IEnumerable<Design>> GetAllAsync();
         Task<Design?> GetByIdAsync(int id);
         Task<int> InsertAsync(Design design);
+        Task<bool> UpdateLayoutAsync(int id, string layoutJson);
     }
 }

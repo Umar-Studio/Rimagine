@@ -2,17 +2,27 @@
 // Rule: the UI changes the design object. render() draws it.
 // We never read positions back from canvas objects.
 
-import { wheelScale, pointGeometry } from "./placement.js";
+import {
+    wheelScale, pointGeometry, distance, clamp, handlesOf,
+    insideWheel, distanceToSegment, moveHandle, moveBody, limitDelta
+} from "./placement.js";
 import { createWheelTool, createPointTool } from "./tools.js";
 import { createItemsPanel } from "./items-panel.js";
 import { CATEGORY, TWO_POINT_CATEGORIES, MAX_DECALS, itemsOfCategory } from "./slots.js";
+import { saveLayout, loadLayout } from "./api.js";
+import { applyLayout } from "./layout.js";
 
 const MAX_DISPLAY_WIDTH = 1100; // the photo is never shown wider than this on screen
+const HANDLE_HIT_PX = 16;       // tap area of a dot (16 px each side = 32 px wide, the manual asks for 28+)
+const BODY_HIT_PX = 18;         // how close to a Two-Point item a click must be to grab it
+const AUTOSAVE_DELAY_MS = 1500; // wait this long after the last change before saving
+const RETRY_DELAY_MS = 5000;    // try again after a failed save
 
 const root = document.getElementById("editorRoot");
 const banner = document.getElementById("banner");
 const status = document.getElementById("editorStatus");
 const notice = document.getElementById("editorNotice");
+const saveStatus = document.getElementById("saveStatus");
 
 // Which way the car in the photo faces: "left" or "right" (saved with the design record)
 const carFacing = root.dataset.facing;
@@ -33,7 +43,9 @@ const design = {
     items: []
 };
 
-let activeTool = null; // the click tool that is running now (or null)
+let activeTool = null;      // the click tool that is running now (or null)
+let drag = null;            // the dot or item that is being dragged now (or null)
+let showHandles = true;     // the export (Week 3) will switch this off
 
 // ---------- 2) The canvas (the VIEW) ----------
 const canvas = new fabric.Canvas("editorCanvas", {
@@ -148,6 +160,11 @@ renderers.point = function (item) {
 
     const g = pointGeometry(item, element.naturalWidth);
 
+    // Product PNGs face right, so mirror them for left-facing cars.
+    // Decals are the exception: their text and logos must never read backwards.
+    // The Flip button (item.flip) turns the automatic choice around.
+    const autoMirror = carFacing === "left" && product.category !== CATEGORY.Decal;
+
     canvas.add(new fabric.Image(element, {
         originX: "center",
         originY: "center",
@@ -156,9 +173,7 @@ renderers.point = function (item) {
         scaleX: g.scale,
         scaleY: g.scale,           // same scale on both axes: the shape is never stretched
         angle: g.angle,
-        // Product PNGs face right, so mirror them for left-facing cars.
-        // Decals are the exception: their text and logos must never read backwards.
-        flipX: carFacing === "left" && product.category !== CATEGORY.Decal,
+        flipX: autoMirror !== (item.flip === true),
         selectable: false,
         evented: false
     }));
@@ -169,6 +184,41 @@ renderers.point = function (item) {
             " px wide, so it may look blurry. Use a bigger PNG.");
     }
 };
+
+// The two dots of every item (the selected item gets bigger, blue dots and a line between them)
+function drawHandles() {
+    const zoom = canvas.getZoom();
+    const selected = itemsPanel.getSelected();
+
+    design.items.forEach(function (item) {
+        const isSelected = item === selected;
+        const h = handlesOf(item);
+
+        if (isSelected) {
+            canvas.add(new fabric.Line([h.first.x, h.first.y, h.second.x, h.second.y], {
+                stroke: "#0ea5e9",
+                strokeWidth: 1.5 / zoom,
+                selectable: false,
+                evented: false
+            }));
+        }
+
+        [h.first, h.second].forEach(function (point) {
+            canvas.add(new fabric.Circle({
+                left: point.x,
+                top: point.y,
+                radius: (isSelected ? 8 : 6) / zoom,
+                fill: isSelected ? "#0ea5e9" : "#ffffff",
+                stroke: isSelected ? "#ffffff" : "#475569",
+                strokeWidth: 2 / zoom,
+                originX: "center",
+                originY: "center",
+                selectable: false,
+                evented: false
+            }));
+        });
+    });
+}
 
 // Redraw everything from the design object
 function render() {
@@ -186,6 +236,11 @@ function render() {
         }
     });
 
+    // dots are hidden while a tool is placing something
+    if (showHandles && !activeTool) {
+        drawHandles();
+    }
+
     if (activeTool) {
         activeTool.drawGuides();
     }
@@ -194,17 +249,38 @@ function render() {
     canvas.renderAll();
 }
 
-// A change that adds or removes items: redraw the canvas AND rebuild the list
+// While dragging, the mouse can fire many events per frame: draw at most once per frame
+let renderQueued = false;
+function requestRender() {
+    if (renderQueued) {
+        return;
+    }
+    renderQueued = true;
+    requestAnimationFrame(function () {
+        renderQueued = false;
+        render();
+    });
+}
+
+// A change that adds or removes items: redraw the canvas, rebuild the list, and save
 function commit() {
     render();
     itemsPanel.refresh();
+    scheduleSave();
+}
+
+// A change of values only (sliders, flip): redraw and save
+function edited() {
+    render();
+    scheduleSave();
 }
 
 const itemsPanel = createItemsPanel({
     design: design,
     catalog: catalog,
     onChange: commit,
-    onEdited: render
+    onEdited: edited,
+    onSelect: render
 });
 
 // ---------- 5) Helpers ----------
@@ -236,6 +312,108 @@ function fitCanvas() {
     showStatus();
 }
 
+// ---------- 6) Autosave ----------
+let autosaveEnabled = false; // switched on only after the saved layout was loaded safely
+let saveTimer = null;
+let saving = false;
+let dirty = false;           // true = there are changes that are not on the server yet
+let saveAgain = false;
+
+function setSaveStatus(text, cssClass) {
+    saveStatus.textContent = text;
+    saveStatus.className = "small me-3 " + (cssClass || "text-muted");
+}
+
+function timeNow() {
+    return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// Every change restarts the timer. Only after 1.5 s of quiet do we save (debounce).
+function scheduleSave() {
+    if (!autosaveEnabled) {
+        return;
+    }
+    dirty = true;
+    setSaveStatus("Unsaved changes…");
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveNow, AUTOSAVE_DELAY_MS);
+}
+
+async function saveNow() {
+    clearTimeout(saveTimer);
+
+    if (saving) {
+        saveAgain = true; // a save is already running; save once more when it ends
+        return;
+    }
+
+    saving = true;
+    dirty = false; // any change from now on sets it to true again
+    setSaveStatus("Saving…");
+
+    const result = await saveLayout(
+        root.dataset.saveUrl,
+        Number(root.dataset.designId),
+        JSON.stringify(design)
+    );
+
+    saving = false;
+
+    if (result.ok) {
+        if (saveAgain) {
+            saveAgain = false;
+            saveNow();
+            return;
+        }
+        if (!dirty) {
+            setSaveStatus("All changes saved ✓ " + timeNow(), "text-success");
+        }
+        return;
+    }
+
+    dirty = true;
+    if (result.expired) {
+        setSaveStatus("Not saved: your login expired.", "text-danger");
+        setBanner("Your login expired, so changes are not being saved. Open the Login page in a new tab, log in, then come back here. Your work is still on this screen.", "danger");
+    } else {
+        setSaveStatus("Not saved (" + result.error + "). Trying again…", "text-danger");
+    }
+    saveTimer = setTimeout(saveNow, RETRY_DELAY_MS);
+}
+
+// Warn before closing the tab if something is not saved yet
+window.addEventListener("beforeunload", function (event) {
+    if (dirty || saving) {
+        event.preventDefault();
+        event.returnValue = "";
+    }
+});
+
+// ---------- 7) Loading: photo first, then the saved layout ----------
+async function loadSavedLayout() {
+    const result = await loadLayout(root.dataset.layoutUrl);
+
+    if (!result.ok) {
+        const reason = result.expired
+            ? "Your login expired. Reload the page and log in again."
+            : "The saved layout could not be loaded.";
+        setBanner(reason + " Autosave is OFF, so your saved work is not overwritten.", "danger");
+        setSaveStatus("Autosave is off", "text-danger");
+        return;
+    }
+
+    if (result.layout) {
+        const count = applyLayout(design, result.layout);
+        itemsPanel.refresh();
+        render();
+        setSaveStatus(count > 0 ? "Saved layout loaded" : "No changes yet");
+    } else {
+        setSaveStatus("No changes yet");
+    }
+
+    autosaveEnabled = true;
+}
+
 // Load the car photo first, then hand it to Fabric
 function loadPhoto(url) {
     const element = new Image();
@@ -254,6 +432,7 @@ function loadPhoto(url) {
         canvas.setBackgroundImage(photo, function () {
             fitCanvas();
             render();
+            loadSavedLayout();
         });
     };
 
@@ -264,10 +443,10 @@ function loadPhoto(url) {
     element.src = url;
 }
 
-// ---------- 6) Tools and the slot rule ----------
+// ---------- 8) Tools and the slot rule ----------
 function stopTool() {
     if (activeTool) {
-        activeTool.cancel(); // this calls onFinished below, which sets activeTool to null
+        activeTool.cancel(); // this calls onToolFinished below, which sets activeTool to null
     }
 }
 
@@ -297,6 +476,7 @@ function runTool(createTool, product) {
     });
 
     activeTool.start();
+    render(); // hides the dots while the tool is running
 }
 
 // Slot rule: one product per category. Another product of the same category takes its place.
@@ -355,7 +535,147 @@ function chooseProduct(product) {
     }
 }
 
-// ---------- 7) Wire everything ----------
+// ---------- 9) Dragging dots and items (our own hit testing) ----------
+
+// Is there a dot under point p? Returns { item, which } or null.
+function findHandleAt(p) {
+    const reach = HANDLE_HIT_PX / canvas.getZoom();
+
+    // the selected item first, then the others from top to bottom
+    const order = design.items.slice().reverse();
+    const selected = itemsPanel.getSelected();
+    const selectedIndex = selected ? order.indexOf(selected) : -1;
+    if (selectedIndex !== -1) {
+        order.splice(selectedIndex, 1);
+        order.unshift(selected);
+    }
+
+    for (const item of order) {
+        const h = handlesOf(item);
+        if (distance(p, h.first) <= reach) {
+            return { item: item, which: "first" };
+        }
+        if (distance(p, h.second) <= reach) {
+            return { item: item, which: "second" };
+        }
+    }
+    return null;
+}
+
+// A Two-Point item is thin, so we also accept clicks near it (at least half of its drawn height)
+function pointReach(item, zoom) {
+    let reach = BODY_HIT_PX / zoom;
+
+    const product = catalog.get(item.productId);
+    const entry = product && product.imageUrl ? imageCache.get(product.imageUrl) : null;
+    if (entry && entry.ready) {
+        const g = pointGeometry(item, entry.element.naturalWidth);
+        reach = Math.max(reach, (entry.element.naturalHeight * g.scale) / 2);
+    }
+    return reach;
+}
+
+// Is there an item under point p? (the top-most one wins)
+function findBodyAt(p) {
+    const zoom = canvas.getZoom();
+
+    for (const item of design.items.slice().reverse()) {
+        if (item.type === "wheel") {
+            if (insideWheel(item, p)) {
+                return item;
+            }
+        } else if (item.type === "point") {
+            const a = { x: item.ax, y: item.ay };
+            const b = { x: item.bx, y: item.by };
+            if (distanceToSegment(p, a, b) <= pointReach(item, zoom)) {
+                return item;
+            }
+        }
+    }
+    return null;
+}
+
+// Change the NUMBERS in the design object, then redraw
+function applyDrag(p) {
+    if (drag.kind === "handle") {
+        const inside = { x: clamp(p.x, 0, design.photo.w), y: clamp(p.y, 0, design.photo.h) };
+        drag.which = moveHandle(drag.item, drag.which, inside);
+    } else {
+        const d = limitDelta(
+            drag.snapshot,
+            p.x - drag.start.x,
+            p.y - drag.start.y,
+            design.photo.w,
+            design.photo.h
+        );
+        moveBody(drag.item, drag.snapshot, d.dx, d.dy);
+    }
+
+    drag.moved = true;
+    requestRender();
+}
+
+canvas.on("mouse:down", function (opt) {
+    // ignore right/middle buttons; while a tool is running, the tool owns the mouse
+    const isLeftButton = opt.e.button === undefined || opt.e.button === 0;
+    if (activeTool || !isLeftButton) {
+        return;
+    }
+
+    const p = canvas.getPointer(opt.e); // already in PHOTO pixels
+
+    const handle = findHandleAt(p);
+    if (handle) {
+        itemsPanel.select(handle.item);
+        drag = { kind: "handle", item: handle.item, which: handle.which, moved: false };
+        return;
+    }
+
+    const item = findBodyAt(p);
+    if (item) {
+        itemsPanel.select(item);
+        drag = { kind: "body", item: item, start: p, snapshot: Object.assign({}, item), moved: false };
+        return;
+    }
+
+    itemsPanel.select(null); // clicked on empty space
+});
+
+canvas.on("mouse:move", function (opt) {
+    if (activeTool) {
+        return;
+    }
+
+    const p = canvas.getPointer(opt.e);
+
+    if (drag) {
+        applyDrag(p);
+        return;
+    }
+
+    // hover feedback
+    if (findHandleAt(p)) {
+        canvas.setCursor("grab");
+    } else if (findBodyAt(p)) {
+        canvas.setCursor("move");
+    }
+});
+
+canvas.on("mouse:up", function () {
+    if (!drag) {
+        return;
+    }
+
+    const moved = drag.moved;
+    drag = null;
+
+    if (moved) {
+        render();
+        scheduleSave();
+    }
+});
+
+// ---------- 10) Wire everything ----------
 
 // The side panel announces a product choice
 document.addEventListener("product:selected", function (event) {

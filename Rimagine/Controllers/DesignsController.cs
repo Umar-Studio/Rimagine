@@ -81,6 +81,39 @@ namespace Rimagine.Controllers
             return View(model);
         }
 
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Save([FromBody] SaveLayoutRequest? request)
+        {
+            if (request == null)
+            {
+                return BadRequest(new { error = "Empty request." });
+            }
+
+            var result = await _designs.SaveLayoutAsync(request.DesignId, request.LayoutJson);
+            if (!result.Success)
+            {
+                return BadRequest(new { error = result.Error });
+            }
+
+            return Ok(new { savedAt = DateTime.UtcNow });
+        }
+
+        public async Task<IActionResult> Layout(int id)
+        {
+            var design = await _designs.GetByIdAsync(id);
+            if (design == null)
+            {
+                return NotFound();
+            }
+            if (string.IsNullOrWhiteSpace(design.LayoutJson))
+            {
+                return NoContent(); 
+            }
+
+            return Content(design.LayoutJson, "application/json");
+        }
+
         public async Task<IActionResult> ProductPanel(ProductCategory? category)
         {
             var items = await _products.GetAllAsync(category, onlyActive: true);

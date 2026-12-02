@@ -45,5 +45,16 @@ namespace Rimagine.Repositories
             using var connection = _db.CreateConnection();
             return await connection.ExecuteScalarAsync<int>(sql, design);
         }
+        public async Task<bool> UpdateLayoutAsync(int id, string layoutJson)
+        {
+            const string sql = @"
+                UPDATE Designs
+                SET LayoutJson = @LayoutJson, UpdatedAt = SYSUTCDATETIME()
+                WHERE Id = @Id";
+
+            using var connection = _db.CreateConnection();
+            var rows = await connection.ExecuteAsync(sql, new { Id = id, LayoutJson = layoutJson });
+            return rows > 0;
+        }
     }
 }
