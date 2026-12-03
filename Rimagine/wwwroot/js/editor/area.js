@@ -75,9 +75,9 @@ export function maskToPng(canvas) {
     return canvas.toDataURL("image/png");
 }
 
-// A new canvas with the given colour, but only where the mask is painted.
-// (For tint the colour is black. For a wrap it will be the wrap colour.)
-export function colourLayerFromMask(maskSource, colour) {
+// A new canvas filled with "fill", but only where the mask is painted.
+// "fill" can be a colour text like "#000000" (tint, colour wrap) or a pattern (texture wrap).
+export function colourLayerFromMask(maskSource, fill) {
     const size = sizeOf(maskSource);
 
     const layer = document.createElement("canvas");
@@ -87,10 +87,22 @@ export function colourLayerFromMask(maskSource, colour) {
     const ctx = layer.getContext("2d");
     ctx.drawImage(maskSource, 0, 0);
 
-    // "source-in": the new colour is kept only where something already exists
+    // "source-in": the new fill is kept only where something already exists
     ctx.globalCompositeOperation = "source-in";
-    ctx.fillStyle = colour;
+    ctx.fillStyle = fill;
     ctx.fillRect(0, 0, size.width, size.height);
 
     return layer;
+}
+
+// A repeating pattern made from a texture image.
+// One tile is drawn tileWidth pixels wide (in mask pixels), keeping the image's proportions.
+export function createTilePattern(image, tileWidth) {
+    const tile = document.createElement("canvas");
+    tile.width = tileWidth;
+    tile.height = Math.max(1, Math.round(tileWidth * image.naturalHeight / image.naturalWidth));
+
+    const ctx = tile.getContext("2d");
+    ctx.drawImage(image, 0, 0, tile.width, tile.height);
+    return ctx.createPattern(tile, "repeat");
 }

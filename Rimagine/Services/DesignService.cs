@@ -26,8 +26,8 @@ namespace Rimagine.Services
         private const int MaxMaskChars = 2_000_000;   // one mask picture, as text
         private const string PngDataPrefix = "data:image/png;base64,";
 
-        // The item types the editor knows. Wrap is added when we build it.
-        private static readonly HashSet<string> AllowedItemTypes = new() { "wheel", "point", "tint" };
+        // The item types the editor knows.
+        private static readonly HashSet<string> AllowedItemTypes = new() { "wheel", "point", "tint", "wrap" };
 
         private readonly IDesignRepository _repository;
         private readonly IFileService _fileService;

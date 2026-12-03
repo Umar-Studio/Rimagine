@@ -50,9 +50,16 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
 
         if (area) {
             const product = catalog.get(selected.productId);
-            const strength = product && typeof product.tint === "number" ? "Strength: " + product.tint + "%" : "";
+
+            let what = "";
+            if (product && selected.type === "tint" && typeof product.tint === "number") {
+                what = "Strength: " + product.tint + "%";
+            } else if (product && selected.type === "wrap") {
+                what = product.imageUrl ? "Texture wrap" : "Colour: " + product.color;
+            }
+
             const painted = selected.maskPng ? "" : " · no area painted yet";
-            areaInfo.textContent = strength + painted;
+            areaInfo.textContent = what + painted;
         }
     }
 

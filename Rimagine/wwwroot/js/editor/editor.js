@@ -13,7 +13,10 @@ import {
     CATEGORY, TWO_POINT_CATEGORIES, AREA_CATEGORIES, AREA_TYPES,
     AREA_TYPE_BY_CATEGORY, MAX_DECALS, itemsOfCategory
 } from "./slots.js";
-import { createMaskCanvas, maskCanvasFromImage, clearMask, colourLayerFromMask } from "./area.js";
+import {
+    createMaskCanvas, maskCanvasFromImage, clearMask, colourLayerFromMask, createTilePattern
+} from "./area.js";
+import { WRAP_COLOUR_PASSES, WRAP_TEXTURE_PASSES, WRAP_TEXTURE_TILE } from "./wrap-style.js";
 import { saveLayout, loadLayout } from "./api.js";
 import { applyLayout } from "./layout.js";
 
@@ -22,6 +25,13 @@ const HANDLE_HIT_PX = 16;       // tap area of a dot (16 px each side = 32 px wi
 const BODY_HIT_PX = 18;         // how close to a Two-Point item a click must be to grab it
 const AUTOSAVE_DELAY_MS = 1500; // wait this long after the last change before saving
 const RETRY_DELAY_MS = 5000;    // try again after a failed save
+const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+// What the banner asks for, for each kind of painted area
+const AREA_PROMPTS = {
+    tint: "Paint the glass of the car. Use the Eraser to fix mistakes. Press Done (or Esc) when you are finished.",
+    wrap: "Paint the body panels you want to wrap. Skip the windows, wheels and lights. Use the Eraser to fix mistakes. Press Done (or Esc) when you are finished."
+};
 
 const root = document.getElementById("editorRoot");
 const banner = document.getElementById("banner");
@@ -61,7 +71,7 @@ const canvas = new fabric.Canvas("editorCanvas", {
     renderOnAddRemove: false   // we call renderAll() ourselves
 });
 
-// ---------- 3) Product images (loaded once, then reused) ----------
+// ---------- 3) Pictures we keep ready ----------
 const imageCache = new Map();
 
 // Returns the loaded image, or null while it is still loading.
@@ -83,30 +93,60 @@ function getImage(url) {
     return entry.ready ? entry.element : null;
 }
 
-// The colour layer of a SAVED tint (made once from its PNG, then reused)
-const layerCache = new WeakMap(); // item -> { png, layer }
+// The saved mask picture of an area item (loaded once from its PNG text)
+const maskCache = new WeakMap(); // item -> { png, source }
 
-function savedTintLayer(item) {
+function savedMask(item) {
     if (!item.maskPng) {
         return null; // nothing painted yet
     }
 
-    const cached = layerCache.get(item);
+    const cached = maskCache.get(item);
     if (cached && cached.png === item.maskPng) {
-        return cached.layer; // null while the picture is still loading
+        return cached.source; // null while the picture is still loading
     }
 
-    const entry = { png: item.maskPng, layer: null };
-    layerCache.set(item, entry);
+    const entry = { png: item.maskPng, source: null };
+    maskCache.set(item, entry);
 
     const image = new Image();
     image.onload = function () {
-        entry.layer = colourLayerFromMask(image, "#000000");
+        entry.source = image;
         render();
     };
     image.src = item.maskPng;
 
     return null;
+}
+
+// The mask to draw with: the live working mask while painting, otherwise the saved one
+function maskSourceFor(item) {
+    if (areaSession && areaSession.item === item) {
+        return areaSession.canvas;
+    }
+    return savedMask(item);
+}
+
+// Texture patterns are made once per texture and tile size
+const patternCache = new Map();
+
+// What to fill a wrap with: a colour text, a texture pattern, or null (not ready / not valid)
+function wrapFill(product, maskWidth) {
+    if (product.imageUrl) {
+        const texture = getImage(product.imageUrl);
+        if (!texture) {
+            return null; // still loading
+        }
+
+        const tileWidth = Math.max(8, Math.round(maskWidth * WRAP_TEXTURE_TILE));
+        const key = product.imageUrl + "|" + tileWidth;
+        if (!patternCache.has(key)) {
+            patternCache.set(key, createTilePattern(texture, tileWidth));
+        }
+        return patternCache.get(key);
+    }
+
+    return HEX_COLOUR.test(product.color || "") ? product.color : null;
 }
 
 // ---------- 4) Renderers: one small function per item type ----------
@@ -218,7 +258,26 @@ renderers.point = function (item) {
     }
 };
 
-// Window tint: a black layer, only where the mask is painted, at the product's strength
+// Draws a colour layer over the whole photo, once per "pass" (each pass has its own blend mode)
+function addAreaLayer(layer, passes) {
+    passes.forEach(function (pass) {
+        canvas.add(new fabric.Image(layer, {
+            left: 0,
+            top: 0,
+            originX: "left",
+            originY: "top",
+            scaleX: design.photo.w / layer.width,   // the mask is smaller than the photo: stretch it back
+            scaleY: design.photo.h / layer.height,
+            opacity: pass.opacity,
+            globalCompositeOperation: pass.mode,
+            objectCaching: false,
+            selectable: false,
+            evented: false
+        }));
+    });
+}
+
+// Window tint: black, only where the mask is painted, at the product's strength
 renderers.tint = function (item) {
     const product = catalog.get(item.productId);
     if (!product) {
@@ -229,27 +288,37 @@ renderers.tint = function (item) {
         return;
     }
 
-    // while painting we show the live working mask; otherwise the saved one
-    const layer = (areaSession && areaSession.item === item)
-        ? colourLayerFromMask(areaSession.canvas, "#000000")
-        : savedTintLayer(item);
-
-    if (!layer) {
+    const source = maskSourceFor(item);
+    if (!source) {
         return; // nothing painted yet, or still loading
     }
 
-    canvas.add(new fabric.Image(layer, {
-        left: 0,
-        top: 0,
-        originX: "left",
-        originY: "top",
-        scaleX: design.photo.w / layer.width,   // the mask is smaller than the photo: stretch it back
-        scaleY: design.photo.h / layer.height,
-        opacity: product.tint / 100,
-        objectCaching: false,
-        selectable: false,
-        evented: false
-    }));
+    addAreaLayer(colourLayerFromMask(source, "#000000"), [
+        { mode: "source-over", opacity: product.tint / 100 }
+    ]);
+};
+
+// Wrap / paint: a colour (or a texture), only where the mask is painted, blended with the photo
+renderers.wrap = function (item) {
+    const product = catalog.get(item.productId);
+    if (!product) {
+        renderWarnings.add("Product removed: a product used in this design is no longer in the shop.");
+        return;
+    }
+
+    const source = maskSourceFor(item);
+    if (!source) {
+        return; // nothing painted yet, or still loading
+    }
+
+    const maskWidth = source.naturalWidth || source.width;
+    const fill = wrapFill(product, maskWidth);
+    if (!fill) {
+        return; // the texture is still loading (or the colour is not valid)
+    }
+
+    const passes = product.imageUrl ? WRAP_TEXTURE_PASSES : WRAP_COLOUR_PASSES;
+    addAreaLayer(colourLayerFromMask(source, fill), passes);
 };
 
 // The two dots of every item (the selected item gets bigger, blue dots and a line between them)
@@ -311,8 +380,12 @@ function render() {
 
     renderWarnings = new Set();
 
-    // area items first, so they lie UNDER the products
-    design.items.filter(isAreaItem).forEach(drawItem);
+    // area items first, in the order of AREA_TYPES (wrap, then tint), so they lie UNDER the products
+    AREA_TYPES.forEach(function (type) {
+        design.items.filter(function (item) {
+            return item.type === type;
+        }).forEach(drawItem);
+    });
     design.items.filter(function (item) {
         return !isAreaItem(item);
     }).forEach(drawItem);
@@ -578,7 +651,7 @@ function runTool(createTool, product) {
     render(); // hides the dots while the tool is running
 }
 
-// ----- the Area tool (tint now, wrap tomorrow) -----
+// ----- the Area tool (tint and wrap) -----
 
 function loadMaskImage(png) {
     return new Promise(function (resolve) {
@@ -607,8 +680,8 @@ async function prepareMaskCanvas(item) {
 function onAreaStrokeEnd() {
     const item = areaSession.item;
 
-    // keep the colour layer ready, so the tint does not flicker when the tool closes
-    layerCache.set(item, { png: item.maskPng, layer: colourLayerFromMask(areaSession.canvas, "#000000") });
+    // keep this mask ready, so the layer does not flicker when the tool closes
+    maskCache.set(item, { png: item.maskPng, source: areaSession.canvas });
 
     itemsPanel.refresh(); // "not painted yet" may have changed
     render();
@@ -626,7 +699,7 @@ function clearArea() {
     const item = areaSession.item;
     clearMask(areaSession.canvas);
     item.maskPng = "";
-    layerCache.set(item, { png: "", layer: null });
+    maskCache.set(item, { png: "", source: null });
 
     itemsPanel.refresh();
     render();
@@ -654,7 +727,7 @@ async function startAreaTool(item) {
         item: item,
         maskCanvas: maskCanvas,
         getBrush: areaPanel.getBrush,
-        prompt: "Paint the glass of the car. Use the Eraser to fix mistakes. Press Done (or Esc) when you are finished.",
+        prompt: AREA_PROMPTS[item.type],
         setPrompt: function (text) {
             setBanner(text);
         },
@@ -716,7 +789,7 @@ function choosePointProduct(product) {
 function chooseAreaProduct(product) {
     const existing = itemsOfCategory(design, catalog, product.category);
 
-    // Slot rule: the strength changes, the painted area stays
+    // Slot rule: the product (strength, colour or texture) changes, the painted area stays
     if (existing.length > 0) {
         stopTool();
         swapProducts(existing, product);
