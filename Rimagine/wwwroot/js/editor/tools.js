@@ -3,6 +3,7 @@
 // (through setPrompt), and adds items to the design object.
 
 import { wheelFromClicks, pointFromClicks, distance, MIN_RIM_RADIUS } from "./placement.js";
+import { paintSegment, maskToPng } from "./area.js";
 
 const MIN_POINT_LENGTH = 20; // photo pixels; two clicks closer than this are surely a mistake
 // ---------- small helpers shared by the tools ----------
@@ -265,6 +266,132 @@ export function createPointTool({ canvas, design, product, setPrompt, onChange, 
         step = "done";
         cleanup();
         onFinished("Tool cancelled. Pick a product to start again.", null);
+    }
+
+    return { start: start, cancel: cancel, drawGuides: drawGuides };
+}
+
+// ======================================================
+// Area tool: paint a mask with a soft Brush and Eraser
+// (window tint now, wrap next)
+// ======================================================
+export function createAreaTool({
+    canvas, design, item, maskCanvas, getBrush, prompt,
+    setPrompt, onPainted, onStrokeEnd, onFinished
+}) {
+    const ctx = maskCanvas.getContext("2d");
+    let painting = false;   // is the mouse button down?
+    let last = null;        // the last painted point, in MASK pixels
+    let pointer = null;     // the mouse position in PHOTO pixels (for the brush circle)
+    let guides = [];
+
+    // photo pixels -> mask pixels (the mask is smaller than the photo)
+    function toMask(p) {
+        const k = maskCanvas.width / design.photo.w;
+        return { x: p.x * k, y: p.y * k };
+    }
+
+    // The brush size is in SCREEN pixels, so we divide by the zoom to get photo pixels
+    function brushRadiusInMask() {
+        const k = maskCanvas.width / design.photo.w;
+        return (getBrush().size / 2 / canvas.getZoom()) * k;
+    }
+
+    // The circle that shows where and how big the brush is
+    function drawGuides() {
+        removeShapes(canvas, guides);
+        guides = [];
+
+        if (pointer) {
+            const zoom = canvas.getZoom();
+            const brush = getBrush();
+
+            guides.push(new fabric.Circle({
+                left: pointer.x,
+                top: pointer.y,
+                radius: brush.size / 2 / zoom,
+                fill: "transparent",
+                stroke: brush.erase ? "#ef4444" : "#0ea5e9",
+                strokeWidth: 1.5 / zoom,
+                originX: "center",
+                originY: "center",
+                selectable: false,
+                evented: false
+            }));
+        }
+
+        guides.forEach(function (g) {
+            canvas.add(g);
+        });
+    }
+
+    // The stroke is finished: save the mask as PNG text in the item (the model)
+    function endStroke() {
+        if (!painting) {
+            return;
+        }
+        painting = false;
+        last = null;
+
+        item.maskPng = maskToPng(maskCanvas);
+        onStrokeEnd();
+    }
+
+    function onMouseDown(opt) {
+        if (!isLeftClick(opt)) {
+            return;
+        }
+
+        pointer = canvas.getPointer(opt.e);
+        painting = true;
+        last = toMask(pointer);
+
+        // a single dab at the first point
+        paintSegment(ctx, last, last, brushRadiusInMask(), getBrush().erase);
+        onPainted();
+    }
+
+    function onMouseMove(opt) {
+        pointer = canvas.getPointer(opt.e);
+
+        if (painting) {
+            const to = toMask(pointer);
+            paintSegment(ctx, last, to, brushRadiusInMask(), getBrush().erase);
+            last = to;
+            onPainted(); // redraw the tint (and the brush circle)
+        } else {
+            drawGuides();
+            canvas.requestRenderAll();
+        }
+    }
+
+    function onMouseUp() {
+        endStroke();
+    }
+
+    function start() {
+        canvas.on("mouse:down", onMouseDown);
+        canvas.on("mouse:move", onMouseMove);
+        canvas.on("mouse:up", onMouseUp);
+        setCrosshair(canvas, true);
+        setPrompt(prompt);
+    }
+
+    function cleanup() {
+        canvas.off("mouse:down", onMouseDown);
+        canvas.off("mouse:move", onMouseMove);
+        canvas.off("mouse:up", onMouseUp);
+        setCrosshair(canvas, false);
+        removeShapes(canvas, guides);
+        guides = [];
+        canvas.requestRenderAll();
+    }
+
+    // Done and Esc both end here: the painted area is kept
+    function cancel() {
+        endStroke();
+        cleanup();
+        onFinished("Area saved. To change it later, select it in the list and press “Paint / edit area”.", item);
     }
 
     return { start: start, cancel: cancel, drawGuides: drawGuides };

@@ -38,6 +38,22 @@ function cleanPoint(raw) {
     };
 }
 
+const PNG_PREFIX = "data:image/png;base64,";
+const MAX_MASK_CHARS = 2000000;
+
+function cleanTint(raw) {
+    if (!Number.isInteger(raw.productId)) {
+        return null;
+    }
+    let maskPng = "";
+    if (typeof raw.maskPng === "string" && raw.maskPng.length <= MAX_MASK_CHARS &&
+        raw.maskPng.startsWith(PNG_PREFIX)) {
+        maskPng = raw.maskPng;
+    }
+
+    return { type: "tint", productId: raw.productId, maskPng: maskPng };
+}
+
 function cleanItem(raw) {
     if (raw === null || typeof raw !== "object") {
         return null;
@@ -48,7 +64,10 @@ function cleanItem(raw) {
     if (raw.type === "point") {
         return cleanPoint(raw);
     }
-    return null; // unknown types (tint and wrap come in Week 3)
+    if (raw.type === "tint") {
+        return cleanTint(raw);
+    }
+    return null;
 }
 
 // Copies the saved settings and items into the design object. Returns how many items were loaded.

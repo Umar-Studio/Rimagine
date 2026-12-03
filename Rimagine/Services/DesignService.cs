@@ -21,8 +21,13 @@ namespace Rimagine.Services
         private const string TokenAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
         private const int TokenLength = 12;
 
-        private const int MaxLayoutChars = 4_000_000; // about 4 MB of text
+        private const int MaxLayoutChars = 6_000_000; // about 6 MB of text (the masks are inside)
         private const int MaxItems = 50;
+        private const int MaxMaskChars = 2_000_000;   // one mask picture, as text
+        private const string PngDataPrefix = "data:image/png;base64,";
+
+        // The item types the editor knows. Wrap is added when we build it.
+        private static readonly HashSet<string> AllowedItemTypes = new() { "wheel", "point", "tint" };
 
         private readonly IDesignRepository _repository;
         private readonly IFileService _fileService;
@@ -111,6 +116,29 @@ namespace Rimagine.Services
                 if (items.GetArrayLength() > MaxItems)
                 {
                     return OperationResult.Fail("The layout has too many items.");
+                }
+
+                foreach (var item in items.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object
+                        || !item.TryGetProperty("type", out var typeElement)
+                        || typeElement.ValueKind != JsonValueKind.String
+                        || !AllowedItemTypes.Contains(typeElement.GetString()!))
+                    {
+                        return OperationResult.Fail("The layout contains an unknown item.");
+                    }
+
+                    if (item.TryGetProperty("maskPng", out var mask))
+                    {
+                        var text = mask.ValueKind == JsonValueKind.String ? mask.GetString()! : null;
+
+                        if (text == null
+                            || text.Length > MaxMaskChars
+                            || (text.Length > 0 && !text.StartsWith(PngDataPrefix, StringComparison.Ordinal)))
+                        {
+                            return OperationResult.Fail("The area picture is too large or not valid.");
+                        }
+                    }
                 }
             }
             catch (JsonException)

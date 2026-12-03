@@ -62,6 +62,11 @@ export function handlesOf(item) {
     };
 }
 
+// Wheels and Two-Point items have two dots. Area items (tint, wrap) have none.
+export function hasHandles(item) {
+    return item.type === "wheel" || item.type === "point";
+}
+
 // Moves ONE dot of an item to point p.
 // Returns which dot is being dragged now (for a Two-Point item it can change, see below).
 export function moveHandle(item, which, p) {

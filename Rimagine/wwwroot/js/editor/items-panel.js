@@ -1,13 +1,18 @@
 ﻿// The "On this car" list and the controls of the selected item.
 // It changes the design object and then asks the editor to redraw.
 
-export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect }) {
+import { AREA_TYPES } from "./slots.js";
+
+export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect, onEditArea }) {
     const list = document.getElementById("itemsList");
     const emptyText = document.getElementById("itemsEmpty");
     const resetButton = document.getElementById("resetAll");
     const hint = document.getElementById("controlsHint");
     const wheelControls = document.getElementById("wheelControls");
     const pointControls = document.getElementById("pointControls");
+    const areaControls = document.getElementById("areaControls");
+    const areaInfo = document.getElementById("areaInfo");
+    const editAreaButton = document.getElementById("editAreaButton");
     const flipButton = document.getElementById("flipButton");
     const squash = document.getElementById("squashRange");
     const squashValue = document.getElementById("squashValue");
@@ -15,6 +20,10 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
     const spinValue = document.getElementById("spinValue");
 
     let selected = null; // the selected item object (we keep the object, not a number, because numbers shift)
+
+    function isArea(item) {
+        return item !== null && AREA_TYPES.includes(item.type);
+    }
 
     function productName(item) {
         const product = catalog.get(item.productId);
@@ -25,16 +34,25 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
     function showControls() {
         const isWheel = selected !== null && selected.type === "wheel";
         const isPoint = selected !== null && selected.type === "point";
+        const area = isArea(selected);
 
         wheelControls.classList.toggle("d-none", !isWheel);
         pointControls.classList.toggle("d-none", !isPoint);
-        hint.classList.toggle("d-none", isWheel || isPoint);
+        areaControls.classList.toggle("d-none", !area);
+        hint.classList.toggle("d-none", isWheel || isPoint || area);
 
         if (isWheel) {
             squash.value = selected.squash;
             squashValue.textContent = Number(selected.squash).toFixed(2);
             spin.value = selected.spin;
             spinValue.textContent = Math.round(selected.spin) + "°";
+        }
+
+        if (area) {
+            const product = catalog.get(selected.productId);
+            const strength = product && typeof product.tint === "number" ? "Strength: " + product.tint + "%" : "";
+            const painted = selected.maskPng ? "" : " · no area painted yet";
+            areaInfo.textContent = strength + painted;
         }
     }
 
@@ -52,6 +70,9 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
             if (item.type === "wheel") {
                 wheelNumber += 1;
                 label += " (wheel " + wheelNumber + ")";
+            }
+            if (isArea(item) && !item.maskPng) {
+                label += " (not painted yet)";
             }
 
             const row = document.createElement("li");
@@ -130,6 +151,12 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
         }
         selected.flip = !selected.flip;
         onEdited();
+    });
+
+    editAreaButton.addEventListener("click", function () {
+        if (isArea(selected)) {
+            onEditArea(selected);
+        }
     });
 
     resetButton.addEventListener("click", function () {

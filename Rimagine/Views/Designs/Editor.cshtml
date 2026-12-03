@@ -52,6 +52,28 @@
         <div id="editorStatus" class="small text-muted mt-2"></div>
         <div id="editorNotice" class="small text-warning-emphasis"></div>
 
+        <!-- The Area tool box (only visible while painting) -->
+        <div id="areaTools" class="card shadow-sm mt-3 d-none">
+            <div class="card-body">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <div class="btn-group" role="group" aria-label="Brush or eraser">
+                        <button type="button" id="brushButton" class="btn btn-sm btn-primary">🖌️ Brush</button>
+                        <button type="button" id="eraserButton" class="btn btn-sm btn-outline-primary">🧽 Eraser</button>
+                    </div>
+
+                    <div class="flex-grow-1" style="min-width: 180px;">
+                        <label for="brushSize" class="form-label mb-0 small">
+                            Size <span id="brushSizeValue">24</span> px
+                        </label>
+                        <input id="brushSize" type="range" class="form-range" min="6" max="80" step="1" value="24" />
+                    </div>
+
+                    <button type="button" id="clearMask" class="btn btn-sm btn-outline-danger">Clear area</button>
+                    <button type="button" id="doneArea" class="btn btn-sm btn-rimagine">Done</button>
+                </div>
+            </div>
+        </div>
+
         <div class="row g-3 mt-1">
             <div class="col-md-6">
                 <div class="card shadow-sm">
@@ -94,6 +116,15 @@
                             <button type="button" id="flipButton" class="btn btn-outline-secondary btn-sm">Flip (mirror)</button>
                             <div class="form-text mt-2">
                                 Use Flip if the part looks backwards. Dots: left end and right end (move, resize and rotate).
+                            </div>
+                        </div>
+
+                        <div id="areaControls" class="d-none">
+                            <div id="areaInfo" class="small mb-2"></div>
+                            <button type="button" id="editAreaButton" class="btn btn-outline-primary btn-sm">Paint / edit area</button>
+                            <div class="form-text mt-2">
+                                Paint the glass with the Brush. Use the Eraser to fix mistakes.
+                                Pick another tint in the product list to change its strength.
                             </div>
                         </div>
                     </div>

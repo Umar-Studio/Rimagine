@@ -23,6 +23,12 @@ export const TWO_POINT_CATEGORIES = [
 
 export const MAX_DECALS = 3;
 
+// These categories are painted with the Area tool, and the item type each one creates.
+// (Wrap will be added to all three lines tomorrow.)
+export const AREA_CATEGORIES = [CATEGORY.Tint];
+export const AREA_TYPE_BY_CATEGORY = { [CATEGORY.Tint]: "tint" };
+export const AREA_TYPES = ["tint"];
+
 // All items on the car whose product belongs to the given category.
 // (An item stores only productId. The category is looked up in the catalog.)
 export function itemsOfCategory(design, catalog, category) {

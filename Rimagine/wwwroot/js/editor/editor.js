@@ -3,12 +3,17 @@
 // We never read positions back from canvas objects.
 
 import {
-    wheelScale, pointGeometry, distance, clamp, handlesOf,
+    wheelScale, pointGeometry, distance, clamp, handlesOf, hasHandles,
     insideWheel, distanceToSegment, moveHandle, moveBody, limitDelta
 } from "./placement.js";
-import { createWheelTool, createPointTool } from "./tools.js";
+import { createWheelTool, createPointTool, createAreaTool } from "./tools.js";
 import { createItemsPanel } from "./items-panel.js";
-import { CATEGORY, TWO_POINT_CATEGORIES, MAX_DECALS, itemsOfCategory } from "./slots.js";
+import { createAreaPanel } from "./area-panel.js";
+import {
+    CATEGORY, TWO_POINT_CATEGORIES, AREA_CATEGORIES, AREA_TYPES,
+    AREA_TYPE_BY_CATEGORY, MAX_DECALS, itemsOfCategory
+} from "./slots.js";
+import { createMaskCanvas, maskCanvasFromImage, clearMask, colourLayerFromMask } from "./area.js";
 import { saveLayout, loadLayout } from "./api.js";
 import { applyLayout } from "./layout.js";
 
@@ -43,7 +48,9 @@ const design = {
     items: []
 };
 
-let activeTool = null;      // the click tool that is running now (or null)
+let activeTool = null;      // the tool that is running now (or null)
+let toolSerial = 0;         // changes whenever a tool stops, so a slow start can notice it is outdated
+let areaSession = null;     // while painting: { item, canvas } (canvas = the hidden working mask)
 let drag = null;            // the dot or item that is being dragged now (or null)
 let showHandles = true;     // the export (Week 3) will switch this off
 
@@ -74,6 +81,32 @@ function getImage(url) {
     }
 
     return entry.ready ? entry.element : null;
+}
+
+// The colour layer of a SAVED tint (made once from its PNG, then reused)
+const layerCache = new WeakMap(); // item -> { png, layer }
+
+function savedTintLayer(item) {
+    if (!item.maskPng) {
+        return null; // nothing painted yet
+    }
+
+    const cached = layerCache.get(item);
+    if (cached && cached.png === item.maskPng) {
+        return cached.layer; // null while the picture is still loading
+    }
+
+    const entry = { png: item.maskPng, layer: null };
+    layerCache.set(item, entry);
+
+    const image = new Image();
+    image.onload = function () {
+        entry.layer = colourLayerFromMask(image, "#000000");
+        render();
+    };
+    image.src = item.maskPng;
+
+    return null;
 }
 
 // ---------- 4) Renderers: one small function per item type ----------
@@ -185,12 +218,50 @@ renderers.point = function (item) {
     }
 };
 
+// Window tint: a black layer, only where the mask is painted, at the product's strength
+renderers.tint = function (item) {
+    const product = catalog.get(item.productId);
+    if (!product) {
+        renderWarnings.add("Product removed: a product used in this design is no longer in the shop.");
+        return;
+    }
+    if (typeof product.tint !== "number") {
+        return;
+    }
+
+    // while painting we show the live working mask; otherwise the saved one
+    const layer = (areaSession && areaSession.item === item)
+        ? colourLayerFromMask(areaSession.canvas, "#000000")
+        : savedTintLayer(item);
+
+    if (!layer) {
+        return; // nothing painted yet, or still loading
+    }
+
+    canvas.add(new fabric.Image(layer, {
+        left: 0,
+        top: 0,
+        originX: "left",
+        originY: "top",
+        scaleX: design.photo.w / layer.width,   // the mask is smaller than the photo: stretch it back
+        scaleY: design.photo.h / layer.height,
+        opacity: product.tint / 100,
+        objectCaching: false,
+        selectable: false,
+        evented: false
+    }));
+};
+
 // The two dots of every item (the selected item gets bigger, blue dots and a line between them)
 function drawHandles() {
     const zoom = canvas.getZoom();
     const selected = itemsPanel.getSelected();
 
     design.items.forEach(function (item) {
+        if (!hasHandles(item)) {
+            return; // area items have no dots
+        }
+
         const isSelected = item === selected;
         const h = handlesOf(item);
 
@@ -220,6 +291,17 @@ function drawHandles() {
     });
 }
 
+function drawItem(item) {
+    const draw = renderers[item.type];
+    if (draw) {
+        draw(item);
+    }
+}
+
+function isAreaItem(item) {
+    return AREA_TYPES.includes(item.type);
+}
+
 // Redraw everything from the design object
 function render() {
     // remove every object (the background photo is not an object, so it stays)
@@ -229,14 +311,13 @@ function render() {
 
     renderWarnings = new Set();
 
-    design.items.forEach(function (item) {
-        const draw = renderers[item.type];
-        if (draw) {
-            draw(item);
-        }
-    });
+    // area items first, so they lie UNDER the products
+    design.items.filter(isAreaItem).forEach(drawItem);
+    design.items.filter(function (item) {
+        return !isAreaItem(item);
+    }).forEach(drawItem);
 
-    // dots are hidden while a tool is placing something
+    // dots are hidden while a tool is running
     if (showHandles && !activeTool) {
         drawHandles();
     }
@@ -249,7 +330,7 @@ function render() {
     canvas.renderAll();
 }
 
-// While dragging, the mouse can fire many events per frame: draw at most once per frame
+// While dragging or painting, the mouse can fire many events per frame: draw at most once per frame
 let renderQueued = false;
 function requestRender() {
     if (renderQueued) {
@@ -264,6 +345,11 @@ function requestRender() {
 
 // A change that adds or removes items: redraw the canvas, rebuild the list, and save
 function commit() {
+    // the item we are painting was removed (✕ or Reset all): end the tool first
+    if (areaSession && design.items.indexOf(areaSession.item) === -1) {
+        stopTool();
+    }
+
     render();
     itemsPanel.refresh();
     scheduleSave();
@@ -280,7 +366,17 @@ const itemsPanel = createItemsPanel({
     catalog: catalog,
     onChange: commit,
     onEdited: edited,
-    onSelect: render
+    onSelect: render,
+    onEditArea: function (item) {
+        startAreaTool(item);
+    }
+});
+
+const areaPanel = createAreaPanel({
+    onClear: clearArea,
+    onDone: function () {
+        stopTool();
+    }
 });
 
 // ---------- 5) Helpers ----------
@@ -445,6 +541,7 @@ function loadPhoto(url) {
 
 // ---------- 8) Tools and the slot rule ----------
 function stopTool() {
+    toolSerial += 1; // any tool that is still starting up is now outdated
     if (activeTool) {
         activeTool.cancel(); // this calls onToolFinished below, which sets activeTool to null
     }
@@ -453,9 +550,11 @@ function stopTool() {
 // Runs when a tool ends (finished or cancelled)
 function onToolFinished(message, item) {
     activeTool = null;
+    areaSession = null;
+    areaPanel.hide();
     setBanner(message);
 
-    if (item) {
+    if (item && design.items.indexOf(item) !== -1) {
         itemsPanel.select(item);
     }
     render(); // also removes the helper shapes
@@ -477,6 +576,96 @@ function runTool(createTool, product) {
 
     activeTool.start();
     render(); // hides the dots while the tool is running
+}
+
+// ----- the Area tool (tint now, wrap tomorrow) -----
+
+function loadMaskImage(png) {
+    return new Promise(function (resolve) {
+        const image = new Image();
+        image.onload = function () {
+            resolve(image);
+        };
+        image.onerror = function () {
+            resolve(null);
+        };
+        image.src = png;
+    });
+}
+
+// The hidden working canvas: empty for a new area, or the saved picture for an existing one
+async function prepareMaskCanvas(item) {
+    if (!item.maskPng) {
+        return createMaskCanvas(design.photo.w, design.photo.h);
+    }
+
+    const image = await loadMaskImage(item.maskPng);
+    return image ? maskCanvasFromImage(image) : null;
+}
+
+// A stroke just ended: the item has the new PNG text
+function onAreaStrokeEnd() {
+    const item = areaSession.item;
+
+    // keep the colour layer ready, so the tint does not flicker when the tool closes
+    layerCache.set(item, { png: item.maskPng, layer: colourLayerFromMask(areaSession.canvas, "#000000") });
+
+    itemsPanel.refresh(); // "not painted yet" may have changed
+    render();
+    scheduleSave();
+}
+
+function clearArea() {
+    if (!areaSession) {
+        return;
+    }
+    if (!confirm("Clear the whole painted area?")) {
+        return;
+    }
+
+    const item = areaSession.item;
+    clearMask(areaSession.canvas);
+    item.maskPng = "";
+    layerCache.set(item, { png: "", layer: null });
+
+    itemsPanel.refresh();
+    render();
+    scheduleSave();
+}
+
+async function startAreaTool(item) {
+    stopTool();
+    const serial = toolSerial;
+
+    const maskCanvas = await prepareMaskCanvas(item);
+    if (serial !== toolSerial) {
+        return; // the user did something else while the mask was loading
+    }
+    if (!maskCanvas) {
+        setBanner("The saved area could not be read.", "danger");
+        return;
+    }
+
+    areaSession = { item: item, canvas: maskCanvas };
+
+    activeTool = createAreaTool({
+        canvas: canvas,
+        design: design,
+        item: item,
+        maskCanvas: maskCanvas,
+        getBrush: areaPanel.getBrush,
+        prompt: "Paint the glass of the car. Use the Eraser to fix mistakes. Press Done (or Esc) when you are finished.",
+        setPrompt: function (text) {
+            setBanner(text);
+        },
+        onPainted: requestRender,
+        onStrokeEnd: onAreaStrokeEnd,
+        onFinished: onToolFinished
+    });
+
+    activeTool.start();
+    areaPanel.show();
+    render(); // hides the dots while painting
 }
 
 // Slot rule: one product per category. Another product of the same category takes its place.
@@ -524,14 +713,34 @@ function choosePointProduct(product) {
     runTool(createPointTool, product);
 }
 
+function chooseAreaProduct(product) {
+    const existing = itemsOfCategory(design, catalog, product.category);
+
+    // Slot rule: the strength changes, the painted area stays
+    if (existing.length > 0) {
+        stopTool();
+        swapProducts(existing, product);
+        itemsPanel.select(existing[0]);
+        setBanner(product.name + " replaced the old one. To change the painted area, press “Paint / edit area”.");
+        return;
+    }
+
+    const item = { type: AREA_TYPE_BY_CATEGORY[product.category], productId: product.id, maskPng: "" };
+    design.items.push(item);
+    commit();
+    startAreaTool(item);
+}
+
 function chooseProduct(product) {
     if (product.category === CATEGORY.Wheels) {
         chooseWheel(product);
     } else if (TWO_POINT_CATEGORIES.includes(product.category)) {
         choosePointProduct(product);
+    } else if (AREA_CATEGORIES.includes(product.category)) {
+        chooseAreaProduct(product);
     } else {
         stopTool();
-        setBanner("Selected: " + product.name + ". The tool for this category comes in Week 3.");
+        setBanner("Selected: " + product.name + ". The tool for this category comes in the next days.");
     }
 }
 
@@ -551,6 +760,10 @@ function findHandleAt(p) {
     }
 
     for (const item of order) {
+        if (!hasHandles(item)) {
+            continue; // area items have no dots
+        }
+
         const h = handlesOf(item);
         if (distance(p, h.first) <= reach) {
             return { item: item, which: "first" };
@@ -575,7 +788,7 @@ function pointReach(item, zoom) {
     return reach;
 }
 
-// Is there an item under point p? (the top-most one wins)
+// Is there an item under point p? (the top-most one wins; area items are chosen from the list)
 function findBodyAt(p) {
     const zoom = canvas.getZoom();
 
