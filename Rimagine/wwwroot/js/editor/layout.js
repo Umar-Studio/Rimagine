@@ -1,7 +1,7 @@
 ﻿// Reading a saved layout safely.
 // Stored data is not trusted blindly: every item is checked and rebuilt with only the fields we know.
 
-import { pointFromClicks } from "./placement.js";
+import { pointFromClicks, clamp } from "./placement.js";
 
 function isNumber(value) {
     return typeof value === "number" && Number.isFinite(value);
@@ -77,13 +77,11 @@ export function applyLayout(design, saved) {
         return 0;
     }
 
-    if (saved.settings && typeof saved.settings === "object") {
-        if (isNumber(saved.settings.matchLight)) {
-            design.settings.matchLight = saved.settings.matchLight;
-        }
-        if (isNumber(saved.settings.shadow)) {
-            design.settings.shadow = saved.settings.shadow;
-        }
+    if (isNumber(saved.settings.matchLight)) {
+        design.settings.matchLight = clamp(Math.round(saved.settings.matchLight), -20, 20);
+    }
+    if (isNumber(saved.settings.shadow)) {
+        design.settings.shadow = clamp(Math.round(saved.settings.shadow), 0, 100);
     }
 
     let count = 0;

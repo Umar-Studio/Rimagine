@@ -51,7 +51,6 @@
             return;
         }
 
-        // A temporary local address for the file (it never leaves the computer)
         var url = URL.createObjectURL(file);
         var img = new Image();
 

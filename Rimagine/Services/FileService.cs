@@ -75,7 +75,6 @@
                 return (false, null, "Only PNG, JPG or WEBP photos are allowed.");
             }
 
-            // We trust the content, not the name: the saved extension comes from the real file type
             var detected = DetectImageExtension(await ReadHeaderAsync(file));
             if (detected == null)
             {

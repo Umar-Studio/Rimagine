@@ -17,7 +17,6 @@ namespace Rimagine.Services
 
     public class DesignService : IDesignService
     {
-        // No look-alike characters (0, O, 1, l, I) and nothing that needs URL encoding
         private const string TokenAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
         private const int TokenLength = 12;
 
@@ -26,7 +25,6 @@ namespace Rimagine.Services
         private const int MaxMaskChars = 2_000_000;   // one mask picture, as text
         private const string PngDataPrefix = "data:image/png;base64,";
 
-        // The item types the editor knows.
         private static readonly HashSet<string> AllowedItemTypes = new() { "wheel", "point", "tint", "wrap" };
 
         private readonly IDesignRepository _repository;
@@ -83,7 +81,6 @@ namespace Rimagine.Services
             }
             catch
             {
-                // The database failed: do not leave an orphan file on the disk
                 _fileService.DeleteCarPhoto(saved.Path!);
                 throw;
             }

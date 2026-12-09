@@ -9,6 +9,7 @@ import {
 import { createWheelTool, createPointTool, createAreaTool } from "./tools.js";
 import { createItemsPanel } from "./items-panel.js";
 import { createAreaPanel } from "./area-panel.js";
+import { createRealismPanel } from "./realism-panel.js";
 import {
     CATEGORY, TWO_POINT_CATEGORIES, AREA_CATEGORIES, AREA_TYPES,
     AREA_TYPE_BY_CATEGORY, MAX_DECALS, itemsOfCategory
@@ -17,6 +18,7 @@ import {
     createMaskCanvas, maskCanvasFromImage, clearMask, colourLayerFromMask, createTilePattern
 } from "./area.js";
 import { WRAP_COLOUR_PASSES, WRAP_TEXTURE_PASSES, WRAP_TEXTURE_TILE } from "./wrap-style.js";
+import { measureLuminance, harmonizeProduct, ringTexture, ringOpacity, dropShadow } from "./harmonize.js";
 import { saveLayout, loadLayout } from "./api.js";
 import { applyLayout } from "./layout.js";
 
@@ -63,6 +65,7 @@ let toolSerial = 0;         // changes whenever a tool stops, so a slow start ca
 let areaSession = null;     // while painting: { item, canvas } (canvas = the hidden working mask)
 let drag = null;            // the dot or item that is being dragged now (or null)
 let showHandles = true;     // the export (Week 3) will switch this off
+let carLuminance = null;    // the average brightness of the car photo (0 to 255), measured once
 
 // ---------- 2) The canvas (the VIEW) ----------
 const canvas = new fabric.Canvas("editorCanvas", {
@@ -91,6 +94,14 @@ function getImage(url) {
     }
 
     return entry.ready ? entry.element : null;
+}
+
+// Width and height of an <img> or a <canvas>
+function sizeOf(source) {
+    return {
+        w: source.naturalWidth || source.width,
+        h: source.naturalHeight || source.height
+    };
 }
 
 // The saved mask picture of an area item (loaded once from its PNG text)
@@ -149,6 +160,11 @@ function wrapFill(product, maskWidth) {
     return HEX_COLOUR.test(product.color || "") ? product.color : null;
 }
 
+// Harmonize is applied only when it is switched on and the car photo has been measured
+function harmonizing() {
+    return carLuminance !== null && realismPanel.isEnabled();
+}
+
 // ---------- 4) Renderers: one small function per item type ----------
 let renderWarnings = new Set(); // messages found while drawing (shown under the canvas)
 
@@ -179,9 +195,22 @@ renderers.wheel = function (item) {
         return; // still loading; render() runs again when the image is ready
     }
 
-    // Layer 2: the new rim, spun by "spin"
-    const scale = wheelScale(item.r, element.naturalWidth, element.naturalHeight);
-    const rim = new fabric.Image(element, {
+    const harmonize = harmonizing();
+
+    // Layer 2: the rim. With Harmonize it is prepared at the size it is drawn (light, soft edge, grain).
+    const source = harmonize
+        ? harmonizeProduct({
+            image: element,
+            width: 2 * item.r,
+            height: 2 * item.r,
+            carLuminance: carLuminance,
+            matchLight: design.settings.matchLight
+        })
+        : element;
+
+    const size = sizeOf(source);
+    const scale = wheelScale(item.r, size.w, size.h);
+    const rim = new fabric.Image(source, {
         originX: "center",
         originY: "center",
         left: 0,
@@ -191,9 +220,27 @@ renderers.wheel = function (item) {
         angle: item.spin
     });
 
+    const parts = [rim];
+
+    // H3: an inner shadow ring, so the rim looks sunk into the wheel arch
+    if (harmonize) {
+        const opacity = ringOpacity(design.settings.shadow);
+        if (opacity > 0.01) {
+            const ring = ringTexture(opacity);
+            parts.push(new fabric.Image(ring, {
+                originX: "center",
+                originY: "center",
+                left: 0,
+                top: 0,
+                scaleX: (2 * item.r) / ring.width,
+                scaleY: (2 * item.r) / ring.height
+            }));
+        }
+    }
+
     // The Group squashes the (already spun) rim sideways, so the squash stays horizontal on screen.
     // The clip circle (radius r) keeps the rim inside the wheel.
-    const group = new fabric.Group([rim], {
+    const group = new fabric.Group(parts, {
         scaleX: item.squash,
         scaleY: 1,
         selectable: false,
@@ -211,6 +258,7 @@ renderers.wheel = function (item) {
     group.setCoords();
     canvas.add(group);
 
+    // H5: we never improve a picture by enlarging it, so we warn when the original is too small
     if (2 * item.r > element.naturalWidth) {
         renderWarnings.add("A rim image is only " + element.naturalWidth +
             " px wide but the wheel on the photo is about " + Math.round(2 * item.r) +
@@ -231,14 +279,31 @@ renderers.point = function (item) {
         return; // still loading
     }
 
-    const g = pointGeometry(item, element.naturalWidth);
+    const harmonize = harmonizing();
+
+    // The size it will be drawn at (the length comes from the two clicks, the height keeps the proportions)
+    const natural = pointGeometry(item, element.naturalWidth);
+    const drawnHeight = element.naturalHeight * (natural.length / element.naturalWidth);
+
+    const source = harmonize
+        ? harmonizeProduct({
+            image: element,
+            width: natural.length,
+            height: drawnHeight,
+            carLuminance: carLuminance,
+            matchLight: design.settings.matchLight
+        })
+        : element;
+
+    const size = sizeOf(source);
+    const g = pointGeometry(item, size.w);
 
     // Product PNGs face right, so mirror them for left-facing cars.
     // Decals are the exception: their text and logos must never read backwards.
     // The Flip button (item.flip) turns the automatic choice around.
     const autoMirror = carFacing === "left" && product.category !== CATEGORY.Decal;
 
-    canvas.add(new fabric.Image(element, {
+    const options = {
         originX: "center",
         originY: "center",
         left: g.centre.x,
@@ -249,11 +314,29 @@ renderers.point = function (item) {
         flipX: autoMirror !== (item.flip === true),
         selectable: false,
         evented: false
-    }));
+    };
 
-    if (g.length > element.naturalWidth) {
+    // H3: a soft drop shadow (not for decals: a sticker is flat).
+    // nonScaling: the numbers are in photo pixels, not in the picture's own pixels.
+    if (harmonize && product.category !== CATEGORY.Decal) {
+        const shadow = dropShadow(design.settings.shadow);
+        if (shadow) {
+            options.shadow = new fabric.Shadow({
+                color: shadow.color,
+                blur: shadow.blur,
+                offsetX: 0,
+                offsetY: shadow.offsetY,
+                nonScaling: true
+            });
+        }
+    }
+
+    canvas.add(new fabric.Image(source, options));
+
+    // H5: warn when the original is too small
+    if (natural.length > element.naturalWidth) {
         renderWarnings.add("The image of " + product.name + " is only " + element.naturalWidth +
-            " px wide but it is drawn about " + Math.round(g.length) +
+            " px wide but it is drawn about " + Math.round(natural.length) +
             " px wide, so it may look blurry. Use a bigger PNG.");
     }
 };
@@ -452,6 +535,13 @@ const areaPanel = createAreaPanel({
     }
 });
 
+// Match light and Shadow are saved with the design; the on/off switch only changes what we SEE
+const realismPanel = createRealismPanel({
+    design: design,
+    onEdited: edited,
+    onToggle: render
+});
+
 // ---------- 5) Helpers ----------
 function setBanner(text, type) {
     banner.className = "alert alert-" + (type || "info") + " py-2";
@@ -573,6 +663,7 @@ async function loadSavedLayout() {
 
     if (result.layout) {
         const count = applyLayout(design, result.layout);
+        realismPanel.refresh(); // put the saved slider values into the sliders
         itemsPanel.refresh();
         render();
         setSaveStatus(count > 0 ? "Saved layout loaded" : "No changes yet");
@@ -590,6 +681,9 @@ function loadPhoto(url) {
     element.onload = function () {
         design.photo.w = element.naturalWidth;
         design.photo.h = element.naturalHeight;
+
+        // H1: how bright is this photo? (measured once)
+        carLuminance = measureLuminance(element);
 
         const photo = new fabric.Image(element, {
             originX: "left",
@@ -989,7 +1083,15 @@ window.addEventListener("resize", function () {
 });
 
 // TEMPORARY: lets us try things in the browser console
-window.rimagine = { design: design, render: render, commit: commit };
+window.rimagine = {
+    design: design,
+    render: render,
+    commit: commit,
+    info: function () {
+        return { carLuminance: carLuminance };
+    }
+};
 
+realismPanel.refresh();
 itemsPanel.refresh();
 loadPhoto(root.dataset.photoUrl);

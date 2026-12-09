@@ -4,6 +4,7 @@ using Rimagine.Models.Entities;
 using Rimagine.Data;
 using Rimagine.Repositories;
 using Rimagine.Services;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace Rimagine
 {
@@ -33,7 +34,12 @@ namespace Rimagine
             });
 
             builder.Services.AddSingleton<IDbConnectionFactory, SqlConnectionFactory>();
-            builder.Services.AddScoped<IProductRepository, ProductRepository>();
+            builder.Services.AddMemoryCache();
+            builder.Services.AddScoped<ProductRepository>();
+            builder.Services.AddScoped<IProductRepository>(provider => new CachedProductRepository(
+                provider.GetRequiredService<ProductRepository>(),
+                provider.GetRequiredService<IMemoryCache>(),
+                provider.GetRequiredService<ILogger<CachedProductRepository>>()));
             builder.Services.AddScoped<IProductService, ProductService>();
             builder.Services.AddScoped<IFileService, FileService>();
             builder.Services.AddScoped<IDesignRepository, DesignRepository>();
