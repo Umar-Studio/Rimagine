@@ -46,11 +46,20 @@
              data-photo-url="@Url.Content("~/" + Model.Design.CarImagePath)"
              data-facing="@Model.Design.CarFacing.ToString().ToLower()"
              data-save-url="@Url.Action("Save", "Designs")"
+             data-result-url="@Url.Action("SaveResult", "Designs")"
              data-layout-url="@Url.Action("Layout", "Designs", new { id = Model.Design.Id })">
             <canvas id="editorCanvas"></canvas>
         </div>
         <div id="editorStatus" class="small text-muted mt-2"></div>
         <div id="editorNotice" class="small text-warning-emphasis"></div>
+
+        <!-- Finish: Compare, Export, Save preview -->
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+            <button type="button" id="compareButton" class="btn btn-sm btn-outline-primary">↔ Compare before / after</button>
+            <button type="button" id="exportButton" class="btn btn-sm btn-rimagine">⬇ Export image</button>
+            <button type="button" id="previewButton" class="btn btn-sm btn-outline-secondary">Save preview for the customer</button>
+            <span id="finishStatus" class="small ms-2 text-muted"></span>
+        </div>
 
         <!-- The Area tool box (only visible while painting) -->
         <div id="areaTools" class="card shadow-sm mt-3 d-none">
@@ -73,7 +82,6 @@
                 </div>
             </div>
         </div>
-
 
         <!-- Realism: Match light, Shadow, and the Harmonize switch -->
         <div class="card shadow-sm mt-3">
@@ -103,7 +111,6 @@
                 </div>
             </div>
         </div>
-
 
         <div class="row g-3 mt-1">
             <div class="col-md-6">
@@ -160,6 +167,22 @@
                         </div>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- The comparison window -->
+<div class="modal fade" id="compareModal" tabindex="-1" aria-labelledby="compareTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" id="compareTitle">Before and after</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="compareBox"></div>
+                <div class="form-text mt-2">Drag the slider left and right. Left of the line is the original photo.</div>
             </div>
         </div>
     </div>

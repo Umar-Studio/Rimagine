@@ -119,5 +119,23 @@ namespace Rimagine.Controllers
             var items = await _products.GetAllAsync(category, onlyActive: true);
             return PartialView("_ProductThumbs", items);
         }
+
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveResult([FromBody] SaveResultRequest? request)
+        {
+            if (request == null)
+            {
+                return BadRequest(new { error = "Empty request." });
+            }
+
+            var result = await _designs.SaveResultAsync(request.DesignId, request.ImageBase64);
+            if (!result.Success)
+            {
+                return BadRequest(new { error = result.Error });
+            }
+
+            return Ok(new { savedAt = DateTime.UtcNow });
+        }
     }
 }

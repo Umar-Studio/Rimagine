@@ -7,12 +7,15 @@
 
         Task<(bool Success, string? Path, string? Error)> SaveCarPhotoAsync(IFormFile file);
         void DeleteCarPhoto(string relativePath);
+        Task<(bool Success, string? Path, string? Error)> SaveResultImageAsync(byte[] bytes);
+        void DeleteResultImage(string relativePath);
     }
 
     public class FileService : IFileService
     {
         private const long MaxProductImageBytes = 2 * 1024 * 1024; // 2 MB
         private const long MaxCarPhotoBytes = 8 * 1024 * 1024;     // 8 MB
+        private const long MaxResultImageBytes = 3 * 1024 * 1024;  // 3 MB
 
         private static readonly string[] CarPhotoExtensions = { ".png", ".jpg", ".jpeg", ".webp" };
 
@@ -87,6 +90,38 @@
         public void DeleteCarPhoto(string relativePath)
         {
             DeleteFile("cars", relativePath);
+        }
+
+        // ---------- Result images (the finished preview: a JPEG made by the browser) ----------
+        public async Task<(bool Success, string? Path, string? Error)> SaveResultImageAsync(byte[] bytes)
+        {
+            if (bytes.Length == 0)
+            {
+                return (false, null, "The image is empty.");
+            }
+            if (bytes.Length > MaxResultImageBytes)
+            {
+                return (false, null, "The image is too large. Maximum size is 3 MB.");
+            }
+
+            // Our own page made this picture, but the browser is still not trusted: it must be a real JPEG
+            if (DetectImageExtension(bytes.Take(12).ToArray()) != ".jpg")
+            {
+                return (false, null, "The image is not a real JPEG.");
+            }
+
+            var folder = System.IO.Path.Combine(_env.WebRootPath, "uploads", "results");
+            Directory.CreateDirectory(folder);
+
+            var fileName = Guid.NewGuid().ToString("N") + ".jpg";
+            await File.WriteAllBytesAsync(System.IO.Path.Combine(folder, fileName), bytes);
+
+            return (true, "uploads/results/" + fileName, null);
+        }
+
+        public void DeleteResultImage(string relativePath)
+        {
+            DeleteFile("results", relativePath);
         }
 
         // ---------- Shared helpers ----------

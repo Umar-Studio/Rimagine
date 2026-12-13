@@ -13,6 +13,7 @@ namespace Rimagine.Services
         Task<Design?> GetByIdAsync(int id);
         Task<OperationResult> CreateAsync(Design design, IFormFile? photo);
         Task<OperationResult> SaveLayoutAsync(int designId, string? layoutJson);
+        Task<OperationResult> SaveResultAsync(int designId, string? imageBase64);
     }
 
     public class DesignService : IDesignService
@@ -23,6 +24,7 @@ namespace Rimagine.Services
         private const int MaxLayoutChars = 6_000_000; // about 6 MB of text (the masks are inside)
         private const int MaxItems = 50;
         private const int MaxMaskChars = 2_000_000;   // one mask picture, as text
+        private const int MaxResultBase64Chars = 4_200_000; // about 3 MB of picture, written as text
         private const string PngDataPrefix = "data:image/png;base64,";
 
         private static readonly HashSet<string> AllowedItemTypes = new() { "wheel", "point", "tint", "wrap" };
@@ -145,6 +147,69 @@ namespace Rimagine.Services
 
             var saved = await _repository.UpdateLayoutAsync(designId, layoutJson);
             return saved ? OperationResult.Ok() : OperationResult.Fail("Design not found.");
+        }
+
+        public async Task<OperationResult> SaveResultAsync(int designId, string? imageBase64)
+        {
+            if (string.IsNullOrWhiteSpace(imageBase64))
+            {
+                return OperationResult.Fail("The image is empty.");
+            }
+            if (imageBase64.Length > MaxResultBase64Chars)
+            {
+                return OperationResult.Fail("The image is too large.");
+            }
+
+            var design = await _repository.GetByIdAsync(designId);
+            if (design == null)
+            {
+                return OperationResult.Fail("Design not found.");
+            }
+
+            var text = imageBase64;
+            var comma = text.IndexOf(',');
+            if (text.StartsWith("data:", StringComparison.OrdinalIgnoreCase) && comma >= 0)
+            {
+                text = text[(comma + 1)..];
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(text);
+            }
+            catch (FormatException)
+            {
+                return OperationResult.Fail("The image is not valid.");
+            }
+
+            var saved = await _fileService.SaveResultImageAsync(bytes);
+            if (!saved.Success)
+            {
+                return OperationResult.Fail(saved.Error!);
+            }
+
+            try
+            {
+                var updated = await _repository.UpdateResultImageAsync(designId, saved.Path!);
+                if (!updated)
+                {
+                    _fileService.DeleteResultImage(saved.Path!);
+                    return OperationResult.Fail("Design not found.");
+                }
+            }
+            catch
+            {
+                _fileService.DeleteResultImage(saved.Path!);
+                throw;
+            }
+
+            if (!string.IsNullOrEmpty(design.ResultImagePath))
+            {
+                _fileService.DeleteResultImage(design.ResultImagePath);
+            }
+
+            return OperationResult.Ok();
         }
 
         private static string GenerateToken()

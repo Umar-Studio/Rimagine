@@ -19,7 +19,9 @@ import {
 } from "./area.js";
 import { WRAP_COLOUR_PASSES, WRAP_TEXTURE_PASSES, WRAP_TEXTURE_TILE } from "./wrap-style.js";
 import { measureLuminance, harmonizeProduct, ringTexture, ringOpacity, dropShadow } from "./harmonize.js";
-import { saveLayout, loadLayout } from "./api.js";
+import { EXPORT, makeCaption, scaledCopy, canvasToBlob, downloadBlob } from "./export.js";
+import { createCompare } from "../compare.js";
+import { saveLayout, saveResult, loadLayout } from "./api.js";
 import { applyLayout } from "./layout.js";
 
 const MAX_DISPLAY_WIDTH = 1100; // the photo is never shown wider than this on screen
@@ -40,6 +42,19 @@ const banner = document.getElementById("banner");
 const status = document.getElementById("editorStatus");
 const notice = document.getElementById("editorNotice");
 const saveStatus = document.getElementById("saveStatus");
+
+// The "finish" buttons and the comparison window
+const compareButton = document.getElementById("compareButton");
+const exportButton = document.getElementById("exportButton");
+const previewButton = document.getElementById("previewButton");
+const finishStatus = document.getElementById("finishStatus");
+const compareBox = document.getElementById("compareBox");
+const compareModalElement = document.getElementById("compareModal");
+
+// Bootstrap's own script (loaded by the layout) opens and closes the window
+const compareModal = window.bootstrap
+    ? window.bootstrap.Modal.getOrCreateInstance(compareModalElement)
+    : null;
 
 // Which way the car in the photo faces: "left" or "right" (saved with the design record)
 const carFacing = root.dataset.facing;
@@ -64,8 +79,10 @@ let activeTool = null;      // the tool that is running now (or null)
 let toolSerial = 0;         // changes whenever a tool stops, so a slow start can notice it is outdated
 let areaSession = null;     // while painting: { item, canvas } (canvas = the hidden working mask)
 let drag = null;            // the dot or item that is being dragged now (or null)
-let showHandles = true;     // the export (Week 3) will switch this off
+let showHandles = true;     // switched off while the final picture is made
+let forceHarmonize = false; // switched on while the final picture is made (export ignores the on/off switch)
 let carLuminance = null;    // the average brightness of the car photo (0 to 255), measured once
+let loading = 0;            // how many pictures are still loading (the export waits for 0)
 
 // ---------- 2) The canvas (the VIEW) ----------
 const canvas = new fabric.Canvas("editorCanvas", {
@@ -85,10 +102,17 @@ function getImage(url) {
     if (!entry) {
         const element = new Image();
         entry = { element: element, ready: false };
+        loading += 1;
+
         element.onload = function () {
             entry.ready = true;
+            loading -= 1;
             render();
         };
+        element.onerror = function () {
+            loading -= 1; // it failed: we stop waiting for it
+        };
+
         element.src = url;
         imageCache.set(url, entry);
     }
@@ -119,11 +143,16 @@ function savedMask(item) {
 
     const entry = { png: item.maskPng, source: null };
     maskCache.set(item, entry);
+    loading += 1;
 
     const image = new Image();
     image.onload = function () {
         entry.source = image;
+        loading -= 1;
         render();
+    };
+    image.onerror = function () {
+        loading -= 1;
     };
     image.src = item.maskPng;
 
@@ -160,9 +189,10 @@ function wrapFill(product, maskWidth) {
     return HEX_COLOUR.test(product.color || "") ? product.color : null;
 }
 
-// Harmonize is applied only when it is switched on and the car photo has been measured
+// Harmonize is applied when the car photo has been measured and either the switch is on,
+// or we are making the final picture (which always looks "finished")
 function harmonizing() {
-    return carLuminance !== null && realismPanel.isEnabled();
+    return carLuminance !== null && (forceHarmonize || realismPanel.isEnabled());
 }
 
 // ---------- 4) Renderers: one small function per item type ----------
@@ -473,7 +503,7 @@ function render() {
         return !isAreaItem(item);
     }).forEach(drawItem);
 
-    // dots are hidden while a tool is running
+    // dots are hidden while a tool is running (and while the final picture is made)
     if (showHandles && !activeTool) {
         drawHandles();
     }
@@ -911,7 +941,170 @@ function chooseProduct(product) {
     }
 }
 
-// ---------- 9) Dragging dots and items (our own hit testing) ----------
+// ---------- 9) Finish: Compare, Export, Save preview ----------
+let busy = false;       // one job at a time
+let compareUrl = null;  // the temporary address of the "after" picture (freed when the window closes)
+
+function setFinishStatus(text, cssClass) {
+    finishStatus.textContent = text;
+    finishStatus.className = "small ms-2 " + (cssClass || "text-muted");
+}
+
+// Runs one job (compose, export...) with the buttons switched off, and shows a message if it fails
+async function withBusy(message, task) {
+    if (busy) {
+        return;
+    }
+
+    busy = true;
+    const buttons = [compareButton, exportButton, previewButton];
+    buttons.forEach(function (b) {
+        b.disabled = true;
+    });
+    setFinishStatus(message);
+
+    try {
+        await task();
+    } catch (error) {
+        setFinishStatus(error.message || "Something went wrong.", "text-danger");
+    } finally {
+        busy = false;
+        buttons.forEach(function (b) {
+            b.disabled = false;
+        });
+    }
+}
+
+// Waits until every picture has finished loading (at most 8 seconds)
+async function waitForPictures() {
+    const started = Date.now();
+    while (loading > 0 && Date.now() - started < 8000) {
+        await new Promise(function (resolve) {
+            setTimeout(resolve, 100);
+        });
+    }
+    return loading === 0;
+}
+
+// Draws the design at the FULL resolution of the photo: no dots, Harmonize on, with the "Preview" caption.
+// Returns a canvas with exactly the photo's pixels.
+async function composeImage() {
+    if (!design.photo.w) {
+        throw new Error("The car photo is not loaded yet.");
+    }
+
+    stopTool();
+
+    // make sure every picture is loaded before we draw the final image
+    render();
+    if (!(await waitForPictures())) {
+        throw new Error("Some pictures are still loading. Please try again in a moment.");
+    }
+
+    // From here on there is NO "await", so the browser never shows the temporary big canvas.
+    const saved = {
+        zoom: canvas.getZoom(),
+        width: canvas.getWidth(),
+        height: canvas.getHeight(),
+        retina: canvas.enableRetinaScaling
+    };
+
+    forceHarmonize = true;
+    showHandles = false;
+
+    let output;
+    try {
+        // no extra pixels for sharp screens: we want exactly the photo's pixels
+        canvas.enableRetinaScaling = false;
+
+        // the canvas at 1:1 with the photo
+        canvas.setZoom(1);
+        canvas.setDimensions({ width: design.photo.w, height: design.photo.h });
+
+        render();
+        canvas.add(makeCaption(design.photo.w, design.photo.h));
+        canvas.renderAll();
+
+        output = canvas.toCanvasElement(1); // a copy: this is the exported picture
+    } finally {
+        // put everything back EXACTLY as it was
+        forceHarmonize = false;
+        showHandles = true;
+        canvas.enableRetinaScaling = saved.retina;
+        canvas.setZoom(saved.zoom);
+        canvas.setDimensions({ width: saved.width, height: saved.height });
+        render(); // this also removes the caption from the visible canvas
+    }
+
+    return output;
+}
+
+async function exportImage() {
+    await withBusy("Preparing the image…", async function () {
+        const full = await composeImage();
+        const blob = await canvasToBlob(full, "image/jpeg", EXPORT.jpegQuality);
+        downloadBlob(blob, "rimagine-design-" + root.dataset.designId + ".jpg");
+        setFinishStatus("Image exported ✓ " + timeNow() + " (" + full.width + " × " + full.height + " px)", "text-success");
+    });
+}
+
+async function showCompare() {
+    await withBusy("Preparing the comparison…", async function () {
+        if (!compareModal) {
+            throw new Error("The comparison window is not available on this page.");
+        }
+
+        const full = await composeImage();
+        const small = scaledCopy(full, EXPORT.resultMaxSide); // a smaller copy is enough for the screen
+        const blob = await canvasToBlob(small, "image/jpeg", EXPORT.resultQuality);
+
+        if (compareUrl) {
+            URL.revokeObjectURL(compareUrl);
+        }
+        compareUrl = URL.createObjectURL(blob);
+
+        createCompare(compareBox, root.dataset.photoUrl, compareUrl);
+        compareModal.show();
+        setFinishStatus("");
+    });
+}
+
+// Sends the finished preview to the server (the share page will show it)
+async function savePreview() {
+    await withBusy("Saving the preview…", async function () {
+        const full = await composeImage();
+        const small = scaledCopy(full, EXPORT.resultMaxSide);
+
+        const result = await saveResult(
+            root.dataset.resultUrl,
+            Number(root.dataset.designId),
+            small.toDataURL("image/jpeg", EXPORT.resultQuality)
+        );
+
+        if (!result.ok) {
+            throw new Error(result.expired
+                ? "Your login expired. Log in again, then try again."
+                : "The preview was not saved: " + result.error);
+        }
+
+        setFinishStatus("Preview saved ✓ " + timeNow(), "text-success");
+    });
+}
+
+compareButton.addEventListener("click", showCompare);
+exportButton.addEventListener("click", exportImage);
+previewButton.addEventListener("click", savePreview);
+
+// When the comparison window closes, free the memory of the temporary picture
+compareModalElement.addEventListener("hidden.bs.modal", function () {
+    compareBox.innerHTML = "";
+    if (compareUrl) {
+        URL.revokeObjectURL(compareUrl);
+        compareUrl = null;
+    }
+});
+
+// ---------- 10) Dragging dots and items (our own hit testing) ----------
 
 // Is there a dot under point p? Returns { item, which } or null.
 function findHandleAt(p) {
@@ -1055,7 +1248,7 @@ canvas.on("mouse:up", function () {
     }
 });
 
-// ---------- 10) Wire everything ----------
+// ---------- 11) Wire everything ----------
 
 // The side panel announces a product choice
 document.addEventListener("product:selected", function (event) {
@@ -1087,8 +1280,9 @@ window.rimagine = {
     design: design,
     render: render,
     commit: commit,
+    savePreview: savePreview,
     info: function () {
-        return { carLuminance: carLuminance };
+        return { carLuminance: carLuminance, loading: loading };
     }
 };
 

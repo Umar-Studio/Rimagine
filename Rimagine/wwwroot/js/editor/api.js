@@ -1,19 +1,23 @@
 ﻿// Talks to the server. The only file with the save/load calls.
 
+// The anti-forgery token that the page carries (see @Html.AntiForgeryToken() in Editor.cshtml)
 function getToken() {
     const input = document.querySelector('input[name="__RequestVerificationToken"]');
     return input ? input.value : "";
 }
 
-export async function saveLayout(saveUrl, designId, layoutJson) {
+// Sends JSON to the server, with the anti-forgery token.
+// Returns { ok: true } or { ok: false, expired: true/false, error: "..." }.
+// It never throws, so the code that calls it needs only one simple "if".
+async function postJson(url, body) {
     try {
-        const response = await fetch(saveUrl, {
+        const response = await fetch(url, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "RequestVerificationToken": getToken()
             },
-            body: JSON.stringify({ designId: designId, layoutJson: layoutJson })
+            body: JSON.stringify(body)
         });
 
         // The login expired: the server sent us to the login page
@@ -29,6 +33,7 @@ export async function saveLayout(saveUrl, designId, layoutJson) {
                     message = data.error;
                 }
             } catch (e) {
+                // the answer was not JSON; keep the simple message
             }
             return { ok: false, expired: false, error: message };
         }
@@ -39,6 +44,17 @@ export async function saveLayout(saveUrl, designId, layoutJson) {
     }
 }
 
+// Autosave: the layout as text
+export function saveLayout(saveUrl, designId, layoutJson) {
+    return postJson(saveUrl, { designId: designId, layoutJson: layoutJson });
+}
+
+// The finished preview: a JPEG as a data URL
+export function saveResult(resultUrl, designId, imageBase64) {
+    return postJson(resultUrl, { designId: designId, imageBase64: imageBase64 });
+}
+
+// Returns { ok: true, layout: object or null } or { ok: false, expired: true/false }
 export async function loadLayout(layoutUrl) {
     try {
         const response = await fetch(layoutUrl);
