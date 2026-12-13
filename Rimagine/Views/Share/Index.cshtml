@@ -1,0 +1,54 @@
+﻿@model SharedDesignViewModel
+@{
+    Layout = "_ShareLayout";
+    ViewData["Title"] = "Your car preview - " + Model.ShopName;
+}
+
+<div class="text-center mb-4">
+    <h1 class="h3 mb-1">@Model.ShopName</h1>
+    <p class="text-muted mb-0">Your car with the new parts</p>
+</div>
+
+@if (string.IsNullOrEmpty(Model.AfterImagePath))
+{
+    <div class="alert alert-info">
+        This preview is not ready yet. Please ask the shop to send it to you again.
+    </div>
+}
+else
+{
+    <!-- compare.js turns this element into the before/after slider -->
+    <div data-compare-before="@Url.Content("~/" + Model.BeforeImagePath)"
+         data-compare-after="@Url.Content("~/" + Model.AfterImagePath)"
+         data-compare-before-label="Original"
+         data-compare-after-label="With new parts"></div>
+
+    <p class="text-center text-muted small mt-2">Drag the slider left and right to compare.</p>
+}
+
+@if (Model.Products.Any())
+{
+    <div class="card shadow-sm mt-4">
+        <div class="card-header fw-semibold">Parts in this preview</div>
+        <ul class="list-group list-group-flush">
+            @foreach (var p in Model.Products)
+            {
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span>
+                        @p.Name
+                        <span class="text-muted small">· @p.CategoryName</span>
+                    </span>
+                    <span class="fw-semibold">PKR @p.Price.ToString("N0")</span>
+                </li>
+            }
+        </ul>
+    </div>
+}
+
+<div class="alert alert-light border small mt-4 mb-0">
+    Preview. The real result may differ slightly.
+</div>
+
+@section Scripts {
+    <script type="module" src="~/js/compare.js" asp-append-version="true"></script>
+}

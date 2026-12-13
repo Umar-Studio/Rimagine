@@ -48,6 +48,11 @@ const compareButton = document.getElementById("compareButton");
 const exportButton = document.getElementById("exportButton");
 const previewButton = document.getElementById("previewButton");
 const finishStatus = document.getElementById("finishStatus");
+const shareButton = document.getElementById("shareButton");
+const shareBox = document.getElementById("shareBox");
+const shareLink = document.getElementById("shareLink");
+const copyLinkButton = document.getElementById("copyLinkButton");
+const whatsappButton = document.getElementById("whatsappButton");
 const compareBox = document.getElementById("compareBox");
 const compareModalElement = document.getElementById("compareModal");
 
@@ -957,7 +962,7 @@ async function withBusy(message, task) {
     }
 
     busy = true;
-    const buttons = [compareButton, exportButton, previewButton];
+    const buttons = [compareButton, exportButton, previewButton, shareButton];
     buttons.forEach(function (b) {
         b.disabled = true;
     });
@@ -1069,31 +1074,96 @@ async function showCompare() {
     });
 }
 
-// Sends the finished preview to the server (the share page will show it)
+// A short pause (used while we wait for a running save)
+function pause(milliseconds) {
+    return new Promise(function (resolve) {
+        setTimeout(resolve, milliseconds);
+    });
+}
+
+// Makes sure every change is on the server (the share page reads the SAVED layout)
+async function flushSave() {
+    clearTimeout(saveTimer);
+
+    while (saving) {
+        await pause(100); // a save is running: wait for it
+    }
+
+    if (dirty) {
+        await saveNow();
+    }
+
+    if (dirty) {
+        throw new Error("Your latest changes could not be saved. Please try again in a moment.");
+    }
+}
+
+// Draws the final picture and sends it to the server (the share page shows it)
+async function uploadPreview() {
+    const full = await composeImage();
+    const small = scaledCopy(full, EXPORT.resultMaxSide);
+
+    const result = await saveResult(
+        root.dataset.resultUrl,
+        Number(root.dataset.designId),
+        small.toDataURL("image/jpeg", EXPORT.resultQuality)
+    );
+
+    if (!result.ok) {
+        throw new Error(result.expired
+            ? "Your login expired. Log in again, then try again."
+            : "The preview was not saved: " + result.error);
+    }
+}
+
 async function savePreview() {
     await withBusy("Saving the preview…", async function () {
-        const full = await composeImage();
-        const small = scaledCopy(full, EXPORT.resultMaxSide);
-
-        const result = await saveResult(
-            root.dataset.resultUrl,
-            Number(root.dataset.designId),
-            small.toDataURL("image/jpeg", EXPORT.resultQuality)
-        );
-
-        if (!result.ok) {
-            throw new Error(result.expired
-                ? "Your login expired. Log in again, then try again."
-                : "The preview was not saved: " + result.error);
-        }
-
+        await uploadPreview();
         setFinishStatus("Preview saved ✓ " + timeNow(), "text-success");
     });
+}
+
+// Share: save the latest changes, save the preview, then show the link and the WhatsApp button
+async function shareDesign() {
+    await withBusy("Preparing the share link…", async function () {
+        await flushSave();
+        await uploadPreview();
+
+        // The link uses the address you are using now. (On your PC's network address, a phone can open it.)
+        const link = new URL(root.dataset.shareUrl, window.location.origin).href;
+        shareLink.value = link;
+
+        const message = "Here is a preview of your car with the new parts:";
+        whatsappButton.href = "https://wa.me/?text=" + encodeURIComponent(message + " " + link);
+
+        shareBox.classList.remove("d-none");
+        setFinishStatus("Share link ready ✓ " + timeNow(), "text-success");
+    });
+}
+
+// Copy the link. The modern way needs HTTPS or localhost; on plain http we use the older way.
+async function copyShareLink() {
+    shareLink.focus();
+    shareLink.select();
+    shareLink.setSelectionRange(0, shareLink.value.length);
+
+    try {
+        if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(shareLink.value);
+        } else if (!document.execCommand("copy")) {
+            throw new Error("copy failed");
+        }
+        setFinishStatus("Link copied ✓", "text-success");
+    } catch (error) {
+        setFinishStatus("The link is selected. Press Ctrl + C to copy it.", "text-warning");
+    }
 }
 
 compareButton.addEventListener("click", showCompare);
 exportButton.addEventListener("click", exportImage);
 previewButton.addEventListener("click", savePreview);
+shareButton.addEventListener("click", shareDesign);
+copyLinkButton.addEventListener("click", copyShareLink);
 
 // When the comparison window closes, free the memory of the temporary picture
 compareModalElement.addEventListener("hidden.bs.modal", function () {

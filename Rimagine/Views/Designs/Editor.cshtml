@@ -47,18 +47,43 @@
              data-facing="@Model.Design.CarFacing.ToString().ToLower()"
              data-save-url="@Url.Action("Save", "Designs")"
              data-result-url="@Url.Action("SaveResult", "Designs")"
-             data-layout-url="@Url.Action("Layout", "Designs", new { id = Model.Design.Id })">
+             data-layout-url="@Url.Action("Layout", "Designs", new { id = Model.Design.Id })"
+             data-share-url="@Url.Action("Index", "Share", new { token = Model.Design.ShareToken })">
             <canvas id="editorCanvas"></canvas>
         </div>
         <div id="editorStatus" class="small text-muted mt-2"></div>
         <div id="editorNotice" class="small text-warning-emphasis"></div>
 
-        <!-- Finish: Compare, Export, Save preview -->
+        <!-- Finish: Compare, Export, Save preview, Share -->
         <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
             <button type="button" id="compareButton" class="btn btn-sm btn-outline-primary">↔ Compare before / after</button>
             <button type="button" id="exportButton" class="btn btn-sm btn-rimagine">⬇ Export image</button>
             <button type="button" id="previewButton" class="btn btn-sm btn-outline-secondary">Save preview for the customer</button>
+            <button type="button" id="shareButton" class="btn btn-sm btn-success">🔗 Share</button>
             <span id="finishStatus" class="small ms-2 text-muted"></span>
+        </div>
+
+        <!-- The privacy note stays next to the Share button (manual 11.3) -->
+        <div class="form-text mt-1">
+            Car photos can show number plates. The link cannot be guessed, but anyone who has it can open it.
+            Plate blurring is a later feature.
+        </div>
+
+        <!-- The share link (hidden until Share is clicked) -->
+        <div id="shareBox" class="card shadow-sm mt-3 d-none">
+            <div class="card-body">
+                <h2 class="h6">Send this link to the customer</h2>
+                <div class="input-group mb-2">
+                    <input id="shareLink" type="text" class="form-control" readonly aria-label="Share link" />
+                    <button type="button" id="copyLinkButton" class="btn btn-outline-secondary">Copy</button>
+                </div>
+                <a id="whatsappButton" class="btn btn-success btn-sm" target="_blank" rel="noopener noreferrer">
+                    Send on WhatsApp
+                </a>
+                <div class="form-text mt-2">
+                    The customer sees the before/after slider and the prices of the parts. No login is needed.
+                </div>
+            </div>
         </div>
 
         <!-- The Area tool box (only visible while painting) -->

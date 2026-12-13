@@ -5,6 +5,7 @@ using Rimagine.Data;
 using Rimagine.Repositories;
 using Rimagine.Services;
 using Microsoft.Extensions.Caching.Memory;
+using System.Threading.RateLimiting;
 
 namespace Rimagine
 {
@@ -44,7 +45,22 @@ namespace Rimagine
             builder.Services.AddScoped<IFileService, FileService>();
             builder.Services.AddScoped<IDesignRepository, DesignRepository>();
             builder.Services.AddScoped<IDesignService, DesignService>();
+            builder.Services.AddScoped<IShareService, ShareService>();
             builder.Services.AddAntiforgery(options => options.HeaderName = "RequestVerificationToken");
+            builder.Services.AddRateLimiter(options =>
+            {
+                options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+                // "share": each IP address may open the share page 30 times per minute
+                options.AddPolicy("share", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0
+                    }));
+            });
             builder.Services.AddControllersWithViews();
 
             var app = builder.Build();
@@ -64,6 +80,7 @@ namespace Rimagine
             app.UseHttpsRedirection();
             app.UseStaticFiles();
             app.UseRouting();
+            app.UseRateLimiter();
 
             app.UseAuthentication();
             app.UseAuthorization();

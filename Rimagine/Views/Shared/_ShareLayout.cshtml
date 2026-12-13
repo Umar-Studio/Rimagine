@@ -1,0 +1,27 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <!-- This page is private by link: search engines must not list it,
+         and the browser must not send the link (it contains the token) to other sites -->
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+
+    <title>@ViewData["Title"]</title>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body class="bg-light">
+    <main class="container py-4" style="max-width: 900px;">
+        @RenderBody()
+    </main>
+
+    <footer class="text-center text-muted small pb-4">
+        Preview made with Rimagine
+    </footer>
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

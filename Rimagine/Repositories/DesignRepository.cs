@@ -67,5 +67,14 @@ namespace Rimagine.Repositories
             var rows = await connection.ExecuteAsync(sql, new { Id = id, ResultImagePath = resultImagePath });
             return rows > 0;
         }
+        public async Task<Design?> GetByTokenAsync(string token)
+        {
+            var sql = $"SELECT {AllColumns} FROM Designs WHERE ShareToken = @Token";
+
+            var parameter = new DbString { Value = token, IsFixedLength = true, Length = 12, IsAnsi = true };
+
+            using var connection = _db.CreateConnection();
+            return await connection.QuerySingleOrDefaultAsync<Design>(sql, new { Token = parameter });
+        }
     }
 }
