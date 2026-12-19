@@ -1,0 +1,20 @@
+<div id="intro" class="intro">
+    <video id="introVideo" class="intro-video" playsinline preload="auto">
+        <source src="@Url.Content("~/media/intro.mp4")" type="video/mp4" />
+    </video>
+
+    <div class="intro-start">
+        <div class="intro-logo">RIM<span>AGINE</span></div>
+        <button id="introStartButton" type="button" class="intro-start-btn">
+            <span class="intro-start-dot"></span>
+            Start engine
+        </button>
+        <div class="intro-hint">🔊 Turn your sound on</div>
+        <button id="introSkipStart" type="button" class="intro-skip-link">Skip intro</button>
+    </div>
+
+    <div class="intro-controls">
+        <button id="introMute" type="button" class="intro-pill" aria-label="Mute or unmute">🔊</button>
+        <button id="introSkip" type="button" class="intro-pill">Skip ›</button>
+    </div>
+</div>
