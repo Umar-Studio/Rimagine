@@ -1,13 +1,17 @@
 ﻿// The "On this car" list and the controls of the selected item.
 // It changes the design object and then asks the editor to redraw.
 
-import { AREA_TYPES } from "./slots.js";
+import { AREA_TYPES, itemUsesRealism } from "./slots.js";
 
 export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect, onEditArea }) {
     const list = document.getElementById("itemsList");
     const emptyText = document.getElementById("itemsEmpty");
     const resetButton = document.getElementById("resetAll");
     const hint = document.getElementById("controlsHint");
+    const itemRealism = document.getElementById("itemRealism");
+    const itemHarmonize = document.getElementById("itemHarmonize");
+    const itemLight = document.getElementById("itemLight");
+    const itemLightValue = document.getElementById("itemLightValue");
     const wheelControls = document.getElementById("wheelControls");
     const pointControls = document.getElementById("pointControls");
     const areaControls = document.getElementById("areaControls");
@@ -25,9 +29,18 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
         return item !== null && AREA_TYPES.includes(item.type);
     }
 
+    // Wheels and Two-Point items can have their own realism choice
+    function hasRealism(item) {
+        return item !== null && (item.type === "wheel" || item.type === "point");
+    }
+
     function productName(item) {
         const product = catalog.get(item.productId);
         return product ? product.name : "Product removed";
+    }
+
+    function formatLight(value) {
+        return (value > 0 ? "+" : "") + value;
     }
 
     // Show the right controls for the selected item
@@ -39,7 +52,18 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
         wheelControls.classList.toggle("d-none", !isWheel);
         pointControls.classList.toggle("d-none", !isPoint);
         areaControls.classList.toggle("d-none", !area);
+        itemRealism.classList.toggle("d-none", !hasRealism(selected));
         hint.classList.toggle("d-none", isWheel || isPoint || area);
+
+        if (hasRealism(selected)) {
+            const uses = itemUsesRealism(selected, catalog);
+            const light = selected.light || 0;
+
+            itemHarmonize.checked = uses;
+            itemLight.value = light;
+            itemLight.disabled = !uses;
+            itemLightValue.textContent = formatLight(light);
+        }
 
         if (isWheel) {
             squash.value = selected.squash;
@@ -131,6 +155,25 @@ export function createItemsPanel({ design, catalog, onChange, onEdited, onSelect
         }
 
         select(item);
+    });
+
+    // Realism of THIS item: on/off, and a little extra light
+    itemHarmonize.addEventListener("change", function () {
+        if (!hasRealism(selected)) {
+            return;
+        }
+        selected.harmonize = itemHarmonize.checked;
+        itemLight.disabled = !itemHarmonize.checked;
+        onEdited();
+    });
+
+    itemLight.addEventListener("input", function () {
+        if (!hasRealism(selected)) {
+            return;
+        }
+        selected.light = Number(itemLight.value);
+        itemLightValue.textContent = formatLight(selected.light);
+        onEdited();
     });
 
     // Sliders: change the item, then only redraw (do NOT rebuild the sliders while they are dragged)

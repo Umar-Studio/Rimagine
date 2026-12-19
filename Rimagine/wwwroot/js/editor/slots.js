@@ -38,3 +38,13 @@ export function itemsOfCategory(design, catalog, category) {
         return product !== undefined && product.category === category;
     });
 }
+
+
+export function itemUsesRealism(item, catalog) {
+    if (typeof item.harmonize === "boolean") {
+        return item.harmonize;
+    }
+
+    const product = catalog.get(item.productId);
+    return !(product && product.category === CATEGORY.Decal);
+}

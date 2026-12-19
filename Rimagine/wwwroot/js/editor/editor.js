@@ -12,13 +12,16 @@ import { createAreaPanel } from "./area-panel.js";
 import { createRealismPanel } from "./realism-panel.js";
 import {
     CATEGORY, TWO_POINT_CATEGORIES, AREA_CATEGORIES, AREA_TYPES,
-    AREA_TYPE_BY_CATEGORY, MAX_DECALS, itemsOfCategory
+    AREA_TYPE_BY_CATEGORY, MAX_DECALS, itemsOfCategory, itemUsesRealism
 } from "./slots.js";
 import {
     createMaskCanvas, maskCanvasFromImage, clearMask, colourLayerFromMask, createTilePattern
 } from "./area.js";
 import { WRAP_COLOUR_PASSES, WRAP_TEXTURE_PASSES, WRAP_TEXTURE_TILE } from "./wrap-style.js";
-import { measureLuminance, harmonizeProduct, ringTexture, ringOpacity, dropShadow } from "./harmonize.js";
+import {
+    HARMONIZE, measureLuminance, measureRegionLuminance, harmonizeProduct,
+    ringTexture, ringOpacity, dropShadow
+} from "./harmonize.js";
 import { EXPORT, makeCaption, scaledCopy, canvasToBlob, downloadBlob } from "./export.js";
 import { createCompare } from "../compare.js";
 import { saveLayout, saveResult, loadLayout } from "./api.js";
@@ -76,7 +79,7 @@ const catalog = new Map(
 const design = {
     version: 1,
     photo: { w: 0, h: 0 },
-    settings: { matchLight: 0, shadow: 40 },
+    settings: { matchLight: 0, shadow: 40, outputRealism: true },
     items: []
 };
 
@@ -85,8 +88,9 @@ let toolSerial = 0;         // changes whenever a tool stops, so a slow start ca
 let areaSession = null;     // while painting: { item, canvas } (canvas = the hidden working mask)
 let drag = null;            // the dot or item that is being dragged now (or null)
 let showHandles = true;     // switched off while the final picture is made
-let forceHarmonize = false; // switched on while the final picture is made (export ignores the on/off switch)
-let carLuminance = null;    // the average brightness of the car photo (0 to 255), measured once
+let composing = false;      // true while the final picture (Export, Compare, Share) is made
+let carPhoto = null;        // the car photo (an <img>), used to measure the light around a product
+let carLuminance = null;    // the average brightness of the whole car photo (0 to 255), measured once
 let loading = 0;            // how many pictures are still loading (the export waits for 0)
 
 // ---------- 2) The canvas (the VIEW) ----------
@@ -194,10 +198,29 @@ function wrapFill(product, maskWidth) {
     return HEX_COLOUR.test(product.color || "") ? product.color : null;
 }
 
-// Harmonize is applied when the car photo has been measured and either the switch is on,
-// or we are making the final picture (which always looks "finished")
-function harmonizing() {
-    return carLuminance !== null && (forceHarmonize || realismPanel.isEnabled());
+// ---------- Auto-realism: who gets it, and which light do we match? ----------
+
+// Is realism allowed right now?
+//  - while looking at the editor: the view switch decides (not saved)
+//  - while making Export / Compare / Share: the saved "output" choice decides
+function realismAllowed() {
+    if (carLuminance === null) {
+        return false;
+    }
+    return composing ? design.settings.outputRealism !== false : realismPanel.isEnabled();
+}
+
+// Does THIS item get realism? (allowed right now AND the item's own choice)
+function realismFor(item) {
+    return realismAllowed() && itemUsesRealism(item, catalog);
+}
+
+// The brightness of the photo where a product will sit (a square around its centre), or of the whole photo
+function referenceLuminance(centreX, centreY, size) {
+    if (HARMONIZE.lightReference === "local" && carPhoto) {
+        return measureRegionLuminance(carPhoto, centreX, centreY, size);
+    }
+    return carLuminance;
 }
 
 // ---------- 4) Renderers: one small function per item type ----------
@@ -230,16 +253,16 @@ renderers.wheel = function (item) {
         return; // still loading; render() runs again when the image is ready
     }
 
-    const harmonize = harmonizing();
+    const harmonize = realismFor(item);
 
-    // Layer 2: the rim. With Harmonize it is prepared at the size it is drawn (light, soft edge, grain).
+    // Layer 2: the rim. With realism it is prepared at the size it is drawn (light, soft edge, grain).
     const source = harmonize
         ? harmonizeProduct({
             image: element,
             width: 2 * item.r,
             height: 2 * item.r,
-            carLuminance: carLuminance,
-            matchLight: design.settings.matchLight
+            reference: referenceLuminance(item.cx, item.cy, item.r * 2.8),
+            matchLight: design.settings.matchLight + (item.light || 0)
         })
         : element;
 
@@ -275,9 +298,11 @@ renderers.wheel = function (item) {
 
     // The Group squashes the (already spun) rim sideways, so the squash stays horizontal on screen.
     // The clip circle (radius r) keeps the rim inside the wheel.
+    // objectCaching is off: no second resampling, so the rim stays sharp.
     const group = new fabric.Group(parts, {
         scaleX: item.squash,
         scaleY: 1,
+        objectCaching: false,
         selectable: false,
         evented: false,
         clipPath: new fabric.Circle({
@@ -314,19 +339,19 @@ renderers.point = function (item) {
         return; // still loading
     }
 
-    const harmonize = harmonizing();
-
     // The size it will be drawn at (the length comes from the two clicks, the height keeps the proportions)
     const natural = pointGeometry(item, element.naturalWidth);
     const drawnHeight = element.naturalHeight * (natural.length / element.naturalWidth);
+
+    const harmonize = realismFor(item);
 
     const source = harmonize
         ? harmonizeProduct({
             image: element,
             width: natural.length,
             height: drawnHeight,
-            carLuminance: carLuminance,
-            matchLight: design.settings.matchLight
+            reference: referenceLuminance(natural.centre.x, natural.centre.y, Math.max(40, natural.length * 1.2)),
+            matchLight: design.settings.matchLight + (item.light || 0)
         })
         : element;
 
@@ -347,11 +372,12 @@ renderers.point = function (item) {
         scaleY: g.scale,           // same scale on both axes: the shape is never stretched
         angle: g.angle,
         flipX: autoMirror !== (item.flip === true),
+        objectCaching: false,      // no second resampling, so the picture stays sharp
         selectable: false,
         evented: false
     };
 
-    // H3: a soft drop shadow (not for decals: a sticker is flat).
+    // H3: a soft drop shadow (never for decals: a sticker is flat).
     // nonScaling: the numbers are in photo pixels, not in the picture's own pixels.
     if (harmonize && product.category !== CATEGORY.Decal) {
         const shadow = dropShadow(design.settings.shadow);
@@ -546,7 +572,7 @@ function commit() {
     scheduleSave();
 }
 
-// A change of values only (sliders, flip): redraw and save
+// A change of values only (sliders, flip, switches): redraw and save
 function edited() {
     render();
     scheduleSave();
@@ -570,7 +596,7 @@ const areaPanel = createAreaPanel({
     }
 });
 
-// Match light and Shadow are saved with the design; the on/off switch only changes what we SEE
+// Match light, Shadow and the output choice are saved with the design; the view switch only changes what we SEE
 const realismPanel = createRealismPanel({
     design: design,
     onEdited: edited,
@@ -698,7 +724,7 @@ async function loadSavedLayout() {
 
     if (result.layout) {
         const count = applyLayout(design, result.layout);
-        realismPanel.refresh(); // put the saved slider values into the sliders
+        realismPanel.refresh(); // put the saved values into the controls
         itemsPanel.refresh();
         render();
         setSaveStatus(count > 0 ? "Saved layout loaded" : "No changes yet");
@@ -717,7 +743,8 @@ function loadPhoto(url) {
         design.photo.w = element.naturalWidth;
         design.photo.h = element.naturalHeight;
 
-        // H1: how bright is this photo? (measured once)
+        // H1: how bright is this photo? (measured once). We also keep the photo to measure the light around a product.
+        carPhoto = element;
         carLuminance = measureLuminance(element);
 
         const photo = new fabric.Image(element, {
@@ -946,7 +973,7 @@ function chooseProduct(product) {
     }
 }
 
-// ---------- 9) Finish: Compare, Export, Save preview ----------
+// ---------- 9) Finish: Compare, Export, Save preview, Share ----------
 let busy = false;       // one job at a time
 let compareUrl = null;  // the temporary address of the "after" picture (freed when the window closes)
 
@@ -991,7 +1018,8 @@ async function waitForPictures() {
     return loading === 0;
 }
 
-// Draws the design at the FULL resolution of the photo: no dots, Harmonize on, with the "Preview" caption.
+// Draws the design at the FULL resolution of the photo: no dots, with the "Preview" caption.
+// Realism follows the saved "output" choice (settings.outputRealism) and each item's own choice.
 // Returns a canvas with exactly the photo's pixels.
 async function composeImage() {
     if (!design.photo.w) {
@@ -1014,7 +1042,7 @@ async function composeImage() {
         retina: canvas.enableRetinaScaling
     };
 
-    forceHarmonize = true;
+    composing = true;
     showHandles = false;
 
     let output;
@@ -1033,7 +1061,7 @@ async function composeImage() {
         output = canvas.toCanvasElement(1); // a copy: this is the exported picture
     } finally {
         // put everything back EXACTLY as it was
-        forceHarmonize = false;
+        composing = false;
         showHandles = true;
         canvas.enableRetinaScaling = saved.retina;
         canvas.setZoom(saved.zoom);

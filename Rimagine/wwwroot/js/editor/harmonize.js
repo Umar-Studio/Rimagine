@@ -1,21 +1,22 @@
 ﻿// Auto-Harmonize (Layer 3): makes a placed product look like it belongs in the photo.
-//   H1 light match   H2 edge soften   H3 shadow   H4 grain   H5 never upscale
+//   H1 light match   H2 soft edge   H3 shadow   H4 grain   H5 never upscale
 // ALL the numbers are here, so they can be tuned in one place.
 // Tune them BY EYE on your demo cars, then write the final values in DECISIONS.md.
 
 import { clamp } from "./placement.js";
 
 export const HARMONIZE = {
-    autoLightLimit: 0.25,      // H1: the automatic brightness change is at most +-25%
-    edgeSoften: true,          // H2: a tiny blur (3x3) so cut-out edges are not razor sharp
-    noise: 12,                 // H4: grain strength (0 = no grain; colours move by up to +-noise/2)
+    autoLightLimit: 0.2,       // H1: the automatic change of brightness is at most +-20%
+    lightReference: "local",   // H1: "local" = the part of the photo AROUND the product, "photo" = the whole photo
+    edgeSoftenPasses: 1,       // H2: how many times only the EDGE is feathered (0 = off). The colours are never blurred.
+    noise: 8,                  // H4: grain strength (0 = no grain)
     shadowBlur: 6,             // H3: drop shadow blur, in photo pixels
     shadowOffsetY: 3,          // H3: how far the shadow falls down, in photo pixels
     shadowOpacity: 0.35,       // H3: black at this opacity when the Shadow slider is at its default
     wheelRingOpacity: 0.45,    // H3: inner shadow ring of a wheel, opacity at the rim edge
     wheelRingStart: 0.4,       // H3: the ring starts at 40% of the radius and grows to the edge
     shadowSliderDefault: 40,   // the Shadow slider value that gives exactly the numbers above
-    maxWorkingSide: 900,       // a prepared picture is never bigger than this (keeps drawing fast)
+    maxWorkingSide: 1600,      // a prepared picture is never bigger than this
     cacheSize: 40              // how many prepared pictures we remember
 };
 
@@ -23,8 +24,24 @@ export const HARMONIZE = {
 // H1: brightness
 // ---------------------------------------------------------------
 
-// Average brightness (0 to 255) of a picture, counting only pixels that are not see-through.
-// Works for the car photo and for a product.
+// Average brightness (0 to 255) of pixel data, counting only pixels that are not see-through
+function luminanceOf(data) {
+    let sum = 0;
+    let weight = 0;
+
+    for (let i = 0; i < data.length; i += 4) {
+        const alpha = data[i + 3];
+        if (alpha < 16) {
+            continue; // see-through pixel: it is not part of the picture
+        }
+        sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * alpha;
+        weight += alpha;
+    }
+
+    return weight > 0 ? sum / weight : 128;
+}
+
+// Average brightness of a whole picture (an <img> or a <canvas>)
 export function measureLuminance(source) {
     const sourceWidth = source.naturalWidth || source.width;
     const sourceHeight = source.naturalHeight || source.height;
@@ -37,20 +54,49 @@ export function measureLuminance(source) {
 
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
-    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    return luminanceOf(ctx.getImageData(0, 0, canvas.width, canvas.height).data);
+}
 
-    let sum = 0;
-    let weight = 0;
-    for (let i = 0; i < data.length; i += 4) {
-        const alpha = data[i + 3];
-        if (alpha < 16) {
-            continue; // see-through pixel: it is not part of the product
-        }
-        sum += (0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) * alpha;
-        weight += alpha;
+// Average brightness of only the part of the photo AROUND a product (a square around its centre).
+// The sky and the road far away do not count, only the light where the product will sit.
+const regionCache = new Map();
+
+export function measureRegionLuminance(photo, centreX, centreY, size) {
+    const photoWidth = photo.naturalWidth || photo.width;
+    const photoHeight = photo.naturalHeight || photo.height;
+
+    const half = Math.max(8, size / 2);
+    const sx = Math.max(0, Math.round(centreX - half));
+    const sy = Math.max(0, Math.round(centreY - half));
+    const ex = Math.min(photoWidth, Math.round(centreX + half));
+    const ey = Math.min(photoHeight, Math.round(centreY + half));
+    const sw = ex - sx;
+    const sh = ey - sy;
+
+    if (sw < 4 || sh < 4) {
+        return measureLuminance(photo); // the product is outside the photo: use the whole photo
     }
 
-    return weight > 0 ? sum / weight : 128;
+    // nearby positions share one result (rounded to 16 px), so dragging stays smooth
+    const key = photo.src + "|" + Math.round(sx / 16) + "|" + Math.round(sy / 16) + "|" +
+        Math.round(sw / 16) + "|" + Math.round(sh / 16);
+    if (regionCache.has(key)) {
+        return regionCache.get(key);
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(photo, sx, sy, sw, sh, 0, 0, 32, 32);
+
+    const value = luminanceOf(ctx.getImageData(0, 0, 32, 32).data);
+
+    regionCache.set(key, value);
+    if (regionCache.size > 400) {
+        regionCache.delete(regionCache.keys().next().value);
+    }
+    return value;
 }
 
 // A product's brightness never changes, so we measure it once
@@ -63,103 +109,83 @@ function productLuminance(image) {
     return luminanceCache.get(image.src);
 }
 
-// The automatic part of the light match
-function autoBrightness(carLuminance, productLum) {
-    const limit = HARMONIZE.autoLightLimit;
-    return clamp((carLuminance - productLum) / 255, -limit, limit);
-}
+// How much brighter (+) or darker (-) should the product be, as a fraction (0.1 = 10%)?
+// We do NOT mix with white: the colours are multiplied later, so a dark rim stays dark.
+function autoLight(reference, productLum) {
+    const wanted = reference / Math.max(1, productLum) - 1;
 
-// Mixes the product toward white (b > 0) or black (b < 0), painting only where the product has pixels.
-// The amount is chosen so the AVERAGE brightness moves by exactly b * 255 levels.
-function applyBrightness(ctx, width, height, b, productLum) {
-    if (Math.abs(b) < 0.005) {
-        return;
+    if (Math.abs(wanted) < 0.05) {
+        return 0; // already close enough: leave it alone
     }
-
-    const amount = b > 0
-        ? (b * 255) / Math.max(1, 255 - productLum)
-        : (-b * 255) / Math.max(1, productLum);
-
-    ctx.save();
-    ctx.globalCompositeOperation = "source-atop"; // only where something is already drawn
-    ctx.globalAlpha = Math.min(1, amount);
-    ctx.fillStyle = b > 0 ? "#ffffff" : "#000000";
-    ctx.fillRect(0, 0, width, height);
-    ctx.restore();
+    return clamp(wanted, -HARMONIZE.autoLightLimit, HARMONIZE.autoLightLimit);
 }
 
 // ---------------------------------------------------------------
-// H2: soft edges (a 3x3 blur, weighted by alpha)
+// H2 + H1 + H4 in ONE pass over the pixels
 // ---------------------------------------------------------------
 
-function softenEdges(ctx, width, height) {
-    const source = ctx.getImageData(0, 0, width, height);
-    const result = ctx.createImageData(width, height);
-    const s = source.data;
-    const o = result.data;
-
-    // 1 2 1 / 2 4 2 / 1 2 1, divided by 16
-    const kernel = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+// H2: soft edge. Only the ALPHA (the see-through channel) is feathered, inward.
+// The colours are not touched, so spokes, logos and lines stay sharp.
+function featherAlpha(data, width, height) {
+    // a copy, so each pixel is computed from the ORIGINAL values
+    const alpha = new Uint8ClampedArray(width * height);
+    for (let i = 0; i < alpha.length; i += 1) {
+        alpha[i] = data[i * 4 + 3];
+    }
 
     for (let y = 0; y < height; y += 1) {
+        const y0 = (y > 0 ? y - 1 : y) * width;
+        const y1 = (y < height - 1 ? y + 1 : y) * width;
+        const yc = y * width;
+
         for (let x = 0; x < width; x += 1) {
-            let r = 0;
-            let g = 0;
-            let b = 0;
-            let a = 0;
-            let k = 0;
-
-            for (let dy = -1; dy <= 1; dy += 1) {
-                const yy = Math.min(height - 1, Math.max(0, y + dy));
-                for (let dx = -1; dx <= 1; dx += 1) {
-                    const xx = Math.min(width - 1, Math.max(0, x + dx));
-                    const i = (yy * width + xx) * 4;
-
-                    // weight by alpha: a see-through pixel must not push its (meaningless) colour into the edge
-                    const w = kernel[k] * s[i + 3];
-                    k += 1;
-
-                    r += s[i] * w;
-                    g += s[i + 1] * w;
-                    b += s[i + 2] * w;
-                    a += w;
-                }
+            const a = alpha[yc + x];
+            if (a === 0) {
+                continue; // see-through stays see-through
             }
 
-            const j = (y * width + x) * 4;
-            if (a > 0) {
-                o[j] = r / a;
-                o[j + 1] = g / a;
-                o[j + 2] = b / a;
-            }
-            o[j + 3] = a / 16; // the average alpha of the 3x3 neighbourhood
+            const x0 = x > 0 ? x - 1 : x;
+            const x1 = x < width - 1 ? x + 1 : x;
+
+            // 3x3 weighted average of the alpha: 1 2 1 / 2 4 2 / 1 2 1, divided by 16
+            const blurred = (
+                alpha[y0 + x0] + 2 * alpha[y0 + x] + alpha[y0 + x1] +
+                2 * alpha[yc + x0] + 4 * a + 2 * alpha[yc + x1] +
+                alpha[y1 + x0] + 2 * alpha[y1 + x] + alpha[y1 + x1]
+            ) / 16;
+
+            // never MORE opaque than before: the shape only gets a soft edge, it never grows (no halo)
+            data[(yc + x) * 4 + 3] = Math.min(a, blurred);
         }
     }
-
-    ctx.putImageData(result, 0, 0);
 }
 
-// ---------------------------------------------------------------
-// H4: grain
-// ---------------------------------------------------------------
-
-function addGrain(ctx, width, height, noise) {
-    if (noise <= 0) {
-        return;
+function processPixels(ctx, width, height, gain, noise, featherPasses) {
+    if (featherPasses <= 0 && gain === 1 && noise <= 0) {
+        return; // nothing to do
     }
 
     const image = ctx.getImageData(0, 0, width, height);
     const d = image.data;
 
-    for (let i = 0; i < d.length; i += 4) {
-        if (d[i + 3] === 0) {
-            continue; // only on the product, not on see-through pixels
+    // H2: soft edge (alpha only)
+    for (let pass = 0; pass < featherPasses; pass += 1) {
+        featherAlpha(d, width, height);
+    }
+
+    // H1 and H4: multiply the colours (gain) and add a little grey grain
+    if (gain !== 1 || noise > 0) {
+        for (let i = 0; i < d.length; i += 4) {
+            if (d[i + 3] === 0) {
+                continue; // only on the product, not on see-through pixels
+            }
+
+            // the same random shift for red, green and blue keeps the grain grey, like a phone photo
+            const n = noise > 0 ? (Math.random() - 0.5) * noise : 0;
+            d[i] = d[i] * gain + n;         // the array clamps the result to 0..255 by itself
+            d[i + 1] = d[i + 1] * gain + n;
+            d[i + 2] = d[i + 2] * gain + n;
         }
-        // the same shift for red, green and blue keeps the grain grey, like a phone photo
-        const n = (Math.random() - 0.5) * noise;
-        d[i] += n;
-        d[i + 1] += n;
-        d[i + 2] += n;
     }
 
     ctx.putImageData(image, 0, 0);
@@ -180,8 +206,10 @@ function remember(key, canvas) {
 }
 
 // Returns a canvas with the product prepared at the size it will be DRAWN (width x height, in photo pixels):
-// light matched (H1), soft edges (H2), grain (H4). Never bigger than the original picture (H5).
-export function harmonizeProduct({ image, width, height, carLuminance, matchLight }) {
+// light matched (H1), soft edge (H2), grain (H4). Never bigger than the original picture (H5).
+//   reference  = the brightness (0 to 255) of the photo where the product will sit
+//   matchLight = the extra light from the sliders (global + this item), in percent
+export function harmonizeProduct({ image, width, height, reference, matchLight }) {
     // H5: never enlarge the original, and never go bigger than maxWorkingSide
     const limit = Math.min(
         1,
@@ -193,7 +221,7 @@ export function harmonizeProduct({ image, width, height, carLuminance, matchLigh
     const h = Math.max(4, Math.round(height * limit));
 
     const productLum = productLuminance(image);
-    const total = clamp(autoBrightness(carLuminance, productLum) + matchLight / 100, -0.5, 0.5);
+    const total = clamp(autoLight(reference, productLum) + matchLight / 100, -0.5, 0.5);
 
     const key = image.src + "|" + w + "x" + h + "|" + Math.round(total * 100);
     if (pictureCache.has(key)) {
@@ -211,11 +239,7 @@ export function harmonizeProduct({ image, width, height, carLuminance, matchLigh
     ctx.imageSmoothingQuality = "high";
     ctx.drawImage(image, 0, 0, w, h);
 
-    applyBrightness(ctx, w, h, total, productLum);
-    if (HARMONIZE.edgeSoften) {
-        softenEdges(ctx, w, h);
-    }
-    addGrain(ctx, w, h, HARMONIZE.noise);
+    processPixels(ctx, w, h, 1 + total, HARMONIZE.noise, HARMONIZE.edgeSoftenPasses);
 
     remember(key, canvas);
     return canvas;

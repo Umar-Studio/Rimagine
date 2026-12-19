@@ -3,8 +3,24 @@
 
 import { pointFromClicks, clamp } from "./placement.js";
 
+const PNG_PREFIX = "data:image/png;base64,";
+const MAX_MASK_CHARS = 2000000;
+
 function isNumber(value) {
     return typeof value === "number" && Number.isFinite(value);
+}
+
+// The optional realism choices of ONE item (wheel or point). We copy them only when they exist.
+function realismFields(raw) {
+    const fields = {};
+
+    if (typeof raw.harmonize === "boolean") {
+        fields.harmonize = raw.harmonize;
+    }
+    if (isNumber(raw.light)) {
+        fields.light = clamp(Math.round(raw.light), -20, 20);
+    }
+    return fields;
 }
 
 function cleanWheel(raw) {
@@ -16,7 +32,10 @@ function cleanWheel(raw) {
     const squash = isNumber(raw.squash) ? Math.min(1, Math.max(0.7, raw.squash)) : 1;
     const spin = isNumber(raw.spin) ? ((raw.spin % 360) + 360) % 360 : 0;
 
-    return { type: "wheel", productId: raw.productId, cx: raw.cx, cy: raw.cy, r: raw.r, squash: squash, spin: spin };
+    return Object.assign(
+        { type: "wheel", productId: raw.productId, cx: raw.cx, cy: raw.cy, r: raw.r, squash: squash, spin: spin },
+        realismFields(raw)
+    );
 }
 
 function cleanPoint(raw) {
@@ -27,25 +46,26 @@ function cleanPoint(raw) {
 
     const p = pointFromClicks({ x: raw.ax, y: raw.ay }, { x: raw.bx, y: raw.by });
 
-    return {
-        type: "point",
-        productId: raw.productId,
-        ax: p.ax,
-        ay: p.ay,
-        bx: p.bx,
-        by: p.by,
-        flip: raw.flip === true
-    };
+    return Object.assign(
+        {
+            type: "point",
+            productId: raw.productId,
+            ax: p.ax,
+            ay: p.ay,
+            bx: p.bx,
+            by: p.by,
+            flip: raw.flip === true
+        },
+        realismFields(raw)
+    );
 }
-
-const PNG_PREFIX = "data:image/png;base64,";
-const MAX_MASK_CHARS = 2000000;
 
 function cleanArea(raw, type) {
     if (!Number.isInteger(raw.productId)) {
         return null;
     }
 
+    // A mask must be a PNG data URL of a sane size. Anything else becomes "not painted yet".
     let maskPng = "";
     if (typeof raw.maskPng === "string" && raw.maskPng.length <= MAX_MASK_CHARS &&
         raw.maskPng.startsWith(PNG_PREFIX)) {
@@ -68,7 +88,7 @@ function cleanItem(raw) {
     if (raw.type === "tint" || raw.type === "wrap") {
         return cleanArea(raw, raw.type);
     }
-    return null;
+    return null; // unknown types are dropped
 }
 
 // Copies the saved settings and items into the design object. Returns how many items were loaded.
@@ -77,11 +97,16 @@ export function applyLayout(design, saved) {
         return 0;
     }
 
-    if (isNumber(saved.settings.matchLight)) {
-        design.settings.matchLight = clamp(Math.round(saved.settings.matchLight), -20, 20);
-    }
-    if (isNumber(saved.settings.shadow)) {
-        design.settings.shadow = clamp(Math.round(saved.settings.shadow), 0, 100);
+    if (saved.settings && typeof saved.settings === "object") {
+        if (isNumber(saved.settings.matchLight)) {
+            design.settings.matchLight = clamp(Math.round(saved.settings.matchLight), -20, 20);
+        }
+        if (isNumber(saved.settings.shadow)) {
+            design.settings.shadow = clamp(Math.round(saved.settings.shadow), 0, 100);
+        }
+        if (typeof saved.settings.outputRealism === "boolean") {
+            design.settings.outputRealism = saved.settings.outputRealism;
+        }
     }
 
     let count = 0;
