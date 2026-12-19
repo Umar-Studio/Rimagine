@@ -1,0 +1,11 @@
+﻿# Rimagine: Ideas for later (not in v1)
+- Plate blurring on shared images
+- Interior photos
+- Bumper / headlight replacement, body kits
+- Perspective or 3D placement
+- Multi-shop, payments
+- Distributed cache (Redis)
+- Smaller "before" image on the share page
+- Edit / delete designs (with file cleanup)
+- Keyboard nudge (arrow keys, +/-)
+- "Most tried products" counter (TryLog table)

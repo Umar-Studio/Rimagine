@@ -1,8 +1,35 @@
 ﻿@{
-    ViewData["Title"] = "Home Page";
+    ViewData["Title"] = "Home";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome to Republic of Rimagine</h1>
-    <p>A place to visualize your automobile before every modification</p>
+<div class="text-center py-5">
+    <h1 class="display-5 fw-bold">Rimagine</h1>
+    <p class="lead">See your car with new parts before you buy them.</p>
+
+    <div class="d-flex justify-content-center gap-2 mt-4">
+        <a class="btn btn-rimagine btn-lg" asp-controller="Catalog" asp-action="Index">Browse catalog</a>
+        @if (User.Identity?.IsAuthenticated == true)
+        {
+            <a class="btn btn-outline-secondary btn-lg" asp-controller="Designs" asp-action="Index">My designs</a>
+        }
+        else
+        {
+            <a class="btn btn-outline-secondary btn-lg" asp-area="Identity" asp-page="/Account/Login">Owner login</a>
+        }
+    </div>
+</div>
+
+<div class="row text-center g-4 mt-2">
+    <div class="col-md-4">
+        <h2 class="h5">1. Photo</h2>
+        <p class="text-muted">The shop takes a side photo of your car.</p>
+    </div>
+    <div class="col-md-4">
+        <h2 class="h5">2. Place</h2>
+        <p class="text-muted">Real parts from the shop catalog are placed on the photo.</p>
+    </div>
+    <div class="col-md-4">
+        <h2 class="h5">3. Share</h2>
+        <p class="text-muted">You get a before/after link to open on your phone.</p>
+    </div>
 </div>

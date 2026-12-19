@@ -1373,16 +1373,6 @@ window.addEventListener("resize", function () {
     }, 150);
 });
 
-// TEMPORARY: lets us try things in the browser console
-window.rimagine = {
-    design: design,
-    render: render,
-    commit: commit,
-    savePreview: savePreview,
-    info: function () {
-        return { carLuminance: carLuminance, loading: loading };
-    }
-};
 
 realismPanel.refresh();
 itemsPanel.refresh();
