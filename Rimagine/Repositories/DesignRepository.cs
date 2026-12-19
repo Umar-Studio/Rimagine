@@ -67,6 +67,14 @@ namespace Rimagine.Repositories
             var rows = await connection.ExecuteAsync(sql, new { Id = id, ResultImagePath = resultImagePath });
             return rows > 0;
         }
+        public async Task<bool> DeleteAsync(int id)
+        {
+            const string sql = "DELETE FROM Designs WHERE Id = @Id";
+
+            using var connection = _db.CreateConnection();
+            var rows = await connection.ExecuteAsync(sql, new { Id = id });
+            return rows > 0;
+        }
         public async Task<Design?> GetByTokenAsync(string token)
         {
             var sql = $"SELECT {AllColumns} FROM Designs WHERE ShareToken = @Token";

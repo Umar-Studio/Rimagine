@@ -54,6 +54,16 @@ namespace Rimagine.Controllers
 
             return RedirectToAction(nameof(Editor), new { id = design.Id });
         }
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> Delete(int id)
+        {
+            var result = await _designs.DeleteAsync(id);
+            TempData[result.Success ? "Success" : "Error"] =
+                result.Success ? "Design deleted." : result.Error;
+
+            return RedirectToAction(nameof(Index));
+        }
         public async Task<IActionResult> Editor(int id)
         {
             var design = await _designs.GetByIdAsync(id);

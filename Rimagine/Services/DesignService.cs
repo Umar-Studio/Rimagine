@@ -14,6 +14,7 @@ namespace Rimagine.Services
         Task<OperationResult> CreateAsync(Design design, IFormFile? photo);
         Task<OperationResult> SaveLayoutAsync(int designId, string? layoutJson);
         Task<OperationResult> SaveResultAsync(int designId, string? imageBase64);
+        Task<OperationResult> DeleteAsync(int id);
     }
 
     public class DesignService : IDesignService
@@ -212,6 +213,27 @@ namespace Rimagine.Services
             return OperationResult.Ok();
         }
 
+        public async Task<OperationResult> DeleteAsync(int id)
+        {
+            var design = await _repository.GetByIdAsync(id);
+            if (design == null)
+            {
+                return OperationResult.Fail("Design not found.");
+            }
+
+            var deleted = await _repository.DeleteAsync(id);
+            if (!deleted)
+            {
+                return OperationResult.Fail("Design not found.");
+            }
+            _fileService.DeleteCarPhoto(design.CarImagePath);
+            if (!string.IsNullOrEmpty(design.ResultImagePath))
+            {
+                _fileService.DeleteResultImage(design.ResultImagePath);
+            }
+
+            return OperationResult.Ok();
+        }
         private static string GenerateToken()
         {
             var chars = new char[TokenLength];

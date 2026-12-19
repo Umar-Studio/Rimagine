@@ -10,5 +10,6 @@ namespace Rimagine.Repositories
         Task<bool> UpdateLayoutAsync(int id, string layoutJson);
         Task<bool> UpdateResultImageAsync(int id, string resultImagePath);
         Task<Design?> GetByTokenAsync(string token);
+        Task<bool> DeleteAsync(int id);
     }
 }
