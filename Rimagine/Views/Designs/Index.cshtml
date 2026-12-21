@@ -36,7 +36,7 @@ else
                         <div class="small text-muted">Car faces @(d.CarFacing.ToString().ToLower())</div>
                         <div class="small text-muted">@d.CreatedAt.ToLocalTime().ToString("dd MMM yyyy, HH:mm")</div>
                     </div>
-                    <div class="card-footer bg-white border-0 d-flex gap-2">
+                    <div class="card-footer bg-transparent border-0 d-flex gap-2">
                         <a asp-action="Editor" asp-route-id="@d.Id" class="btn btn-sm btn-rimagine flex-grow-1">Open</a>
                         <form asp-action="Delete" asp-route-id="@d.Id" method="post"
                               onsubmit="return confirm('Delete this design? The share link will stop working.');">

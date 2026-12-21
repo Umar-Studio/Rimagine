@@ -1,19 +1,19 @@
-﻿@using Microsoft.AspNetCore.Identity
+@using Microsoft.AspNetCore.Identity
 @using Microsoft.EntityFrameworkCore
 @using Rimagine.Models.Entities
 @inject SignInManager<ApplicationUser> SignInManager
 @inject UserManager<ApplicationUser> UserManager
 
-<ul class="navbar-nav">
+<ul class="navbar-nav align-items-sm-center gap-sm-2">
     @if (SignInManager.IsSignedIn(User))
     {
         var currentUser = await UserManager.GetUserAsync(User);
         <li class="nav-item">
-            <span class="nav-link text-dark">Hello, @currentUser?.ShopName</span>
+            <span class="nav-link nav-hello">Hello, @currentUser?.ShopName</span>
         </li>
         <li class="nav-item">
             <form id="logoutForm" class="form-inline" asp-area="Identity" asp-page="/Account/Logout" asp-route-returnUrl="@Url.Action("Index", "Home", new { area = "" })">
-                <button id="logout" type="submit" class="nav-link btn btn-link text-dark border-0">Logout</button>
+                <button id="logout" type="submit" class="btn btn-sm btn-ghost">Logout</button>
             </form>
         </li>
     }
@@ -23,11 +23,11 @@
         if (!hasOwner)
         {
             <li class="nav-item">
-                <a class="nav-link text-dark" asp-area="Identity" asp-page="/Account/Register">Sign up</a>
+                <a class="nav-link" asp-area="Identity" asp-page="/Account/Register">Sign up</a>
             </li>
         }
         <li class="nav-item">
-            <a class="nav-link text-dark" asp-area="Identity" asp-page="/Account/Login">Login</a>
+            <a class="btn btn-sm btn-rimagine" asp-area="Identity" asp-page="/Account/Login">Login</a>
         </li>
     }
 </ul>

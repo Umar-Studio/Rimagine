@@ -1,35 +1,144 @@
-﻿@{
+@{
     ViewData["Title"] = "Home";
+    ViewData["BodyClass"] = "home";
+    ViewData["FullWidth"] = true;
+    var signedIn = User.Identity?.IsAuthenticated == true;
 }
 
-<div class="text-center py-5">
-    <h1 class="display-5 fw-bold">Rimagine</h1>
-    <p class="lead">See your car with new parts before you buy them.</p>
+@section Head {
+    <script>
+        // Runs before the page is drawn: decide if the intro must be shown (once per browser session)
+        (function () {
+            var root = document.documentElement;
+            try {
+                if (location.search.indexOf("intro=1") !== -1) {
+                    sessionStorage.removeItem("rimagineIntroSeen");
+                    history.replaceState(null, "", location.pathname);
+                }
+                if (sessionStorage.getItem("rimagineIntroSeen")) {
+                    root.classList.add("intro-seen", "home-ready");
+                } else {
+                    root.classList.add("intro-open");
+                }
+            } catch (e) {
+                root.classList.add("intro-seen", "home-ready");
+            }
+        })();
+    </script>
+    <noscript>
+        <style>
+            .intro { display: none !important; }
+            .hero-anim { opacity: 1 !important; transform: none !important; }
+        </style>
+    </noscript>
+}
 
-    <div class="d-flex justify-content-center gap-2 mt-4">
-        <a class="btn btn-rimagine btn-lg" asp-controller="Catalog" asp-action="Index">Browse catalog</a>
-        @if (User.Identity?.IsAuthenticated == true)
-        {
-            <a class="btn btn-outline-secondary btn-lg" asp-controller="Designs" asp-action="Index">My designs</a>
-        }
-        else
-        {
-            <a class="btn btn-outline-secondary btn-lg" asp-area="Identity" asp-page="/Account/Login">Owner login</a>
-        }
-    </div>
-</div>
+<partial name="_Intro" />
 
-<div class="row text-center g-4 mt-2">
-    <div class="col-md-4">
-        <h2 class="h5">1. Photo</h2>
-        <p class="text-muted">The shop takes a side photo of your car.</p>
+<section class="home-hero">
+    <div class="hero-bg"></div>
+
+    <div class="container">
+        <p class="hero-eyebrow hero-anim" style="--d:.1s">Car modification studio</p>
+        <h1 class="hero-title hero-anim" style="--d:.25s">See it <span>before</span> you build it</h1>
     </div>
-    <div class="col-md-4">
-        <h2 class="h5">2. Place</h2>
-        <p class="text-muted">Real parts from the shop catalog are placed on the photo.</p>
+
+    <div class="container">
+        <p class="hero-sub hero-anim" style="--d:.5s">
+            Real rims, lips, spoilers, tints and wraps from our shop, placed on a photo of your own car.
+        </p>
+        <div class="hero-actions hero-anim" style="--d:.7s">
+            <a class="btn btn-rimagine btn-hero" asp-controller="Catalog" asp-action="Index">Browse catalog</a>
+            @if (signedIn)
+            {
+                <a class="btn btn-ghost btn-hero" asp-controller="Designs" asp-action="New">New design</a>
+            }
+            else
+            {
+                <a class="btn btn-ghost btn-hero" asp-area="Identity" asp-page="/Account/Login">Owner login</a>
+            }
+        </div>
     </div>
-    <div class="col-md-4">
-        <h2 class="h5">3. Share</h2>
-        <p class="text-muted">You get a before/after link to open on your phone.</p>
+</section>
+
+<section class="container home-section">
+    <div class="section-head">
+        <p class="hero-eyebrow">How it works</p>
+        <h2>Three steps. One real preview.</h2>
     </div>
-</div>
+    <div class="row g-4">
+        <div class="col-md-4">
+            <div class="step-card">
+                <div class="step-num">01</div>
+                <h3>Photograph</h3>
+                <p>Take one side photo of the customer's car.</p>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="step-card">
+                <div class="step-num">02</div>
+                <h3>Place</h3>
+                <p>Pick parts from the shop catalog and place them with a few clicks.</p>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="step-card">
+                <div class="step-num">03</div>
+                <h3>Share</h3>
+                <p>Send a before and after link. It opens on any phone.</p>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="container home-section">
+    <div class="row g-4">
+        <div class="col-md-6 col-lg-3">
+            <div class="feature">
+                <div class="feature-icon">🏁</div>
+                <div>
+                    <h3>Real products</h3>
+                    <p>Only parts that the shop really sells.</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="feature">
+                <div class="feature-icon">🎯</div>
+                <div>
+                    <h3>Easy placement</h3>
+                    <p>A few clicks per part. Size and angle follow your clicks.</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="feature">
+                <div class="feature-icon">✨</div>
+                <div>
+                    <h3>Looks like one photo</h3>
+                    <p>Light, shadow and grain are matched automatically.</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="feature">
+                <div class="feature-icon">📲</div>
+                <div>
+                    <h3>Share in one tap</h3>
+                    <p>Send the result on WhatsApp.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="container">
+    <div class="cta-band">
+        <h2>Ready to see it on your car?</h2>
+        <a class="btn btn-rimagine btn-hero" asp-controller="Catalog" asp-action="Index">Explore the catalog</a>
+    </div>
+</section>
+
+@section Scripts {
+    <script src="~/js/intro.js" asp-append-version="true"></script>
+}
